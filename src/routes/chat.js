@@ -42,8 +42,9 @@ router.post('/stream', limiter, async (req, res, next) => {
     req.on('close', () => controller.abort());
 
     // Use the assistant handle logic but with streaming
-    const { retrieve } = require('../lib/assistant');
-    const { EMERGENCY, NO_DATA, GREETING, GREETING_ANSWER, buildMessages, retrievalOnlyAnswer, publicSources, clip } = require('../lib/assistant');
+    const { retrieve } = require('../lib/rag');
+    const { EMERGENCY, NO_DATA, GREETING, GREETING_ANSWER, buildMessages, retrievalOnlyAnswer, publicSources } = require('../lib/assistant');
+    const clip = (s, n) => String(s || '').slice(0, n);
 
     const q = clip(String(message).trim(), 500);
     if (EMERGENCY.test(q)) {
