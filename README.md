@@ -16,8 +16,10 @@ AI-powered features are planned for future development.
 - **NAFDAC Registration Lookup:** Check available registration records and display their source timestamps.
 - **Similar Medicine Brands:** Find other brands containing the same active ingredient.
 - **Nearby Healthcare Facilities:** Discover pharmacies, hospitals, clinics, and laboratories near your location.
-- **Interactive Map:** Explore nearby facilities using Leaflet and OpenStreetMap.
+- **Interactive Map:** Explore nearby facilities using Leaflet and OpenStreetMap with multi-provider tile fallback.
 - **Community Reports:** Submit medicine-related concerns through a rate-limited reporting endpoint.
+- **AI Assistant:** Chat with the Kemist Assistant for medicine registration checks, safety alerts, drug information, and pharmacy locations (powered by Groq).
+- **Clinical Library:** Browse ingredients with US FDA label information, Nigerian product links, and deep-linking support.
 - **Progressive Web App:** Installable application with basic offline app-shell caching.
 - **Demo Mode:** Explore the application using sample medicine records without configuring Supabase.
 
@@ -35,6 +37,7 @@ AI-powered features are planned for future development.
 | Leaflet | Interactive maps |
 | OpenStreetMap | Geographic data and map tiles |
 | Apify | NAFDAC Greenbook data ingestion |
+| Groq | AI inference (Llama/GPT-OSS models) |
 | PWA / Service Worker | Installation and offline app-shell caching |
 
 ## 🚀 Run It in 2 Minutes (Demo Mode)
@@ -132,7 +135,18 @@ SUPABASE_URL=your_supabase_project_url
 SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 ```
 
-Find these credentials under:
+**Optional: Enable AI Assistant (Groq)**
+
+To enable the AI Assistant, add a Groq API key:
+
+```env
+GROQ_API_KEY=your_groq_api_key
+# GROQ_MODEL=openai/gpt-oss-120b  (optional, default)
+```
+
+Get a key from [Groq Console](https://console.groq.com/keys). The default model is `openai/gpt-oss-120b` (Llama 3.3 70B was retired in Aug 2026).
+
+Find Supabase credentials under:
 
 **Supabase Dashboard → Project Settings → API**
 
@@ -536,6 +550,72 @@ The application displays a **Demo data** banner to distinguish sample records fr
 
 The map still works using live OpenStreetMap facility data, with retrieved places kept in memory.
 
+## 🌐 Deploy to Vercel
+
+Kemist includes a `vercel.json` configuration for seamless deployment to Vercel.
+
+### 1. Push to GitHub
+
+Ensure your code is committed and pushed to a GitHub repository.
+
+### 2. Import to Vercel
+
+1. Go to [Vercel Dashboard](https://vercel.com/dashboard)
+2. Click **Add New... → Project**
+3. Import your GitHub repository
+4. Vercel will auto-detect the Node.js configuration
+
+### 3. Configure Environment Variables
+
+In the Vercel project settings, add the following environment variables:
+
+**Required:**
+- `SUPABASE_URL` — Your Supabase project URL
+- `SUPABASE_SERVICE_ROLE_KEY` — Your Supabase service role key (server-side only)
+
+**Optional (for AI Assistant):**
+- `GROQ_API_KEY` — Your Groq API key from [Groq Console](https://console.groq.com/keys)
+- `GROQ_MODEL` — (Optional) Model to use, default: `openai/gpt-oss-120b`
+
+**Optional (for map tiles):**
+- `MAP_TILE_URL` — Custom tile URL template (e.g., `https://tile.openstreetmap.org/{z}/{x}/{y}.png`)
+- `MAP_TILE_ATTRIBUTION` — Attribution text (e.g., `© OpenStreetMap contributors`)
+- `GEOAPIFY_API_KEY` — Enable Geoapify tiles and place search
+- `NOMINATIM_EMAIL` — Required for Nominatim usage with Geoapify
+
+**Optional (for geofencing on Nearby page):**
+- `GEOFENCE_ENTER_RADIUS=300`
+- `GEOFENCE_EXIT_RADIUS=400`
+- `GEOFENCE_COOLDOWN_MINUTES=30`
+- `GEOFENCE_MIN_ACCURACY=150`
+- `GEOFENCE_THROTTLE_MS=15000`
+
+**Optional (for data import automation):**
+- `APIFY_TOKEN` — Apify token for NAFDAC data sync
+- `APIFY_ACTOR_ID` — Actor ID (format: `username~actor-name`)
+- `APIFY_INPUT` — JSON input for the actor (e.g., `{"maxItems":100}`)
+- `SERPAPI_API_KEY` — SerpApi key for Google Maps listings
+- `OPENFDA_API_KEY` — openFDA API key for US drug labels
+
+### 4. Deploy
+
+Click **Deploy**. Vercel will build and deploy your application.
+
+### 5. Post-Deploy Verification
+
+After deployment, verify:
+
+1. **Health endpoint**: `https://your-app.vercel.app/api/health` returns `{"status":"ok"}`
+2. **AI Assistant**: Visit `/ai` and test a query like "What is paracetamol used for?"
+3. **Clinical Library**: Visit `/library` and verify ingredients load
+4. **Nearby page**: Visit `/nearby` and verify map loads with tile fallback
+
+### Notes
+
+- **TRUST_PROXY**: Set `TRUST_PROXY=1` in Vercel environment variables so rate limits see real client IPs behind Vercel's proxy.
+- **Static assets**: The `vercel.json` includes `public/**` for static file serving.
+- **Function timeout**: The default Vercel function timeout (10s on Hobby, 60s on Pro) applies to API routes. Groq streaming requests have a 40s internal timeout.
+
 ## 🔮 Next Development Phases
 
 Kemist is being developed progressively.
@@ -557,18 +637,31 @@ Planned improvements include:
 - Improved medicine matching and search.
 - More comprehensive pharmaceutical data coverage.
 
-### AI-Powered Features
+### AI-Powered Features (Implemented)
 
-AI capabilities are planned for a later development phase.
+The **AI Assistant** is now live at `/ai`. It uses retrieval-augmented generation (RAG) over Kemist's structured pharmaceutical database with Groq for inference.
 
-The intended direction is to build retrieval-augmented generation (RAG) over Kemist's own structured pharmaceutical database, potentially using Groq for AI inference.
+Features:
+- **Medicine registration checks** — Verify NAFDAC registration numbers
+- **Safety alerts** — NAFDAC warnings about fake/substandard medicines
+- **Drug information** — US FDA label info (indications, warnings, side effects, interactions)
+- **Pharmacy locations** — Find nearby pharmacies and health facilities
+- **Streaming responses** — Real-time token streaming with blinking caret
+- **Source citations** — Clickable [S1], [S2] badges linking to sources
+- **Emergency detection** — Auto-detects urgent symptoms, shows 112 emergency banner
+- **Chat history** — LocalStorage persistence (50 chats), sidebar with search
+- **Markdown rendering** — Safe rendering with code blocks, tables, lists
+- **Accessibility** — ARIA live regions, keyboard nav, reduced-motion, AA contrast
 
-The existing matching and clinical-source architecture provides a foundation for this phase, including:
+Configuration:
+```env
+GROQ_API_KEY=your_groq_api_key
+# GROQ_MODEL=openai/gpt-oss-120b  (default)
+```
 
-- DailyMed integration.
-- openFDA integration.
-- Separate source records.
-- Reviewed clinical-product matches.
+The assistant uses a retrieval pipeline (NAFDAC drugs, labels, alerts, news, DailyMed, openFDA) with [S1]-style citations. Without a Groq key, it falls back to retrieval-only mode listing matching records.
+
+Future enhancements may include multimodal input, voice, and expanded clinical reasoning.
 
 ## 🤝 Contributions
 
