@@ -42,7 +42,7 @@ const ICON = {
     report: svg('<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>'),
     external: svg('<path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/>'),
     news: svg('<path d="M4 4h16a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2z"/><path d="M8 10h8"/><path d="M8 14h5"/><path d="M8 18h3"/>'),
-    send: svg('<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>),
+    send: svg('<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>'),
     menu: svg('<path d="M3 12h18M3 6h18M3 18h18"/>'),
     'chevron-down': svg('<path d="M6 9l6 6 6-6"/>'),
     'more-vertical': svg('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>'),
@@ -115,9 +115,15 @@ const ICON = {
   const view = $('#view');
   const nearbyEl = $('#nearby');
 
-  // Expose view element for chat.js
+  // Expose helpers and view element for chat.js and other modules
   window.Kemist = window.Kemist || {};
+  window.Kemist.h = h;
+  window.Kemist.put = put;
+  window.Kemist.api = api;
+  window.Kemist.icon = icon;
+  window.Kemist.ICON = ICON;
   window.Kemist.viewEl = () => view;
+  window.Kemist.views = window.Kemist.views || {};
 
   function parseHash() {
     const raw = location.hash.replace(/^#/, '') || '/';
@@ -1824,11 +1830,19 @@ h('p', null, 'This feature complies with the Nigeria Data Protection Act. Locati
 
     function locate() {
       if (!navigator.geolocation) { say('This device cannot share its location. Choose a city below or search for a place.'); return; }
+      if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+        say('Location needs a secure connection (HTTPS). Choose a city below or search for a place.');
+        return;
+      }
       const btn = $('#locateBtn');
       btn.disabled = true; say('Finding your location…');
       navigator.geolocation.getCurrentPosition(async (p) => {
         btn.disabled = false;
         const pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+        if (!Number.isFinite(pos.lat) || !Number.isFinite(pos.lng)) {
+          say('Could not read your coordinates. Choose a city below or search for a place.');
+          return;
+        }
         await init().catch(() => {});
         if (s.ready) {
           if (s.me) s.me.remove();
@@ -1839,16 +1853,15 @@ h('p', null, 'This feature complies with the Nigeria Data Protection Act. Locati
         btn.disabled = false;
         let msgText;
         if (err.code === 1) {
-          msgText = 'Location permission denied. Enable it in browser settings, or use the search below.';
+          msgText = 'Location permission denied. Enable it in browser settings, or choose a city below.';
         } else if (err.code === 2) {
-          msgText = 'Location unavailable. Make sure device location is on, or use the search below.';
+          msgText = 'Location unavailable. Your device could not determine its position. Choose a city below or search for a place.';
         } else if (err.code === 3) {
-          msgText = 'Location request timed out. Try again or use the search below.';
+          msgText = 'Location request timed out. Try again or choose a city below.';
         } else {
-          msgText = 'Could not find your location. Use the search below.';
+          msgText = 'Could not find your location. Choose a city below or search for a place.';
         }
         say(msgText);
-        // Show retry button after error
         if (!$('#retryLocateBtn')) {
           const retryBtn = h('button', { id: 'retryLocateBtn', class: 'btn small', type: 'button', onclick: locate }, 'Retry location');
           msg.parentNode.insertBefore(retryBtn, msg.nextSibling);
@@ -2069,6 +2082,12 @@ h('p', null, 'This feature complies with the Nigeria Data Protection Act. Locati
   // ---------- startup ----------
   window.addEventListener('hashchange', route);
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); state.installPrompt = e; });
+  window.addEventListener('appinstalled', () => {
+    state.installPrompt = null;
+    const installBtn = document.querySelector('.btn.primary[onclick*="installPrompt"]');
+    if (installBtn) installBtn.hidden = true;
+    console.log('[PWA] App installed successfully');
+  });
   const netPill = $('#netPill');
   const syncNet = () => { netPill.hidden = navigator.onLine; };
   window.addEventListener('online', syncNet); window.addEventListener('offline', syncNet); syncNet();

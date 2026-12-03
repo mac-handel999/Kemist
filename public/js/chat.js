@@ -17,7 +17,7 @@
   // ---------- Utilities ----------
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-  const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' }[c]));
+  const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&", "<": "<", ">": ">", "\"": "\"", "'": "'" }[c]));
   const clip = (s, n) => String(s || '').slice(0, n);
   const now = () => Date.now();
   const uuid = () => crypto.randomUUID?.() || 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -52,7 +52,7 @@
   const ALLOWED_TAGS = new Set(['p', 'br', 'strong', 'em', 'code', 'pre', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'blockquote', 'a', 'span', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td']);
   const ALLOWED_ATTRS = {
     a: ['href', 'title', 'target', 'rel'],
-    span: ['class'],
+    span: ['class', 'data-source', 'tabindex', 'role', 'aria-label'],
     code: ['class'],
     pre: ['class'],
     th: ['scope'],
@@ -84,7 +84,7 @@
     return template.innerHTML;
   }
 
-  function renderMarkdown(text, sources) {
+  function renderMarkdown(text, sources = []) {
     if (!text) return '';
     const sourceMap = new Map(sources.map(s => [s.id, s]));
     let html = escapeHtml(text)
@@ -150,640 +150,682 @@
     return sanitizeHtml(html);
   }
 
-  // ---------- Date formatting ----------
-  function formatChatTime(ts) {
-    const d = new Date(ts);
-    const today = new Date(); today.setHours(0,0,0,0);
-    const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
-    if (d >= today) return d.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' });
-    if (d >= yesterday) return 'Yesterday ' + d.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' });
-    const weekAgo = new Date(today); weekAgo.setDate(weekAgo.getDate() - 7);
-    if (d >= weekAgo) return d.toLocaleDateString('en-NG', { weekday: 'short' }) + ' ' + d.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' });
-    return d.toLocaleDateString('en-NG', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' });
-  }
+  // ---------- SSE Parser (extracted from streamChat) ----------
+  function parseSSEStream(buffer) {
+    const lines = buffer.split('\n');
+    const remaining = lines.pop() || '';
+    const events = [];
 
-  function groupChats(chats) {
-    const groups = { Today: [], Yesterday: [], 'Previous 7 days': [], Older: [] };
-    const now = Date.now();
-    const today = new Date(); today.setHours(0,0,0,0);
-    const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
-    const weekAgo = new Date(today); weekAgo.setDate(weekAgo.getDate() - 7);
-    for (const chat of chats) {
-      const d = new Date(chat.updatedAt);
-      if (d >= today) groups.Today.push(chat);
-      else if (d >= yesterday) groups.Yesterday.push(chat);
-      else if (d >= weekAgo) groups['Previous 7 days'].push(chat);
-      else groups.Older.push(chat);
-    }
-    return groups;
-  }
-
-  // ---------- View State ----------
-  let chats = loadChats();
-  pruneChats(chats);
-  saveChats(chats);
-  let currentChatId = null;
-  let isStreaming = false;
-  let streamController = null;
-  let userScrolledUp = false;
-  let sidebarOpen = false;
-
-  // Initialize current chat
-  if (chats.length === 0) {
-    const chat = createChat();
-    chats.unshift(chat);
-    currentChatId = chat.id;
-    saveChats(chats);
-  } else if (!currentChatId || !chats.find(c => c.id === currentChatId)) {
-    currentChatId = chats[0].id;
-  }
-
-  function getCurrentChat() {
-    return chats.find(c => c.id === currentChatId);
-  }
-
-  // ---------- DOM Elements (created in render) ----------
-  let rootEl = null;
-  let sidebarEl = null;
-  let messagesEl = null;
-  let textareaEl = null;
-  let sendBtn = null;
-  let stopBtn = null;
-  let scrollBtn = null;
-  let statusDot = null;
-  let charCountEl = null;
-
-  // ---------- Render Functions ----------
-  function render() {
-    const chat = getCurrentChat();
-    rootEl = h('div', { class: 'ai-page' },
-      // Sidebar overlay for mobile
-      h('div', { class: 'ai-sidebar-overlay', hidden: !sidebarOpen, onclick: closeSidebar }),
-      // Main layout
-      h('div', { class: 'ai-layout' },
-        // Sidebar
-        h('aside', { class: 'ai-sidebar', role: 'complementary', 'aria-label': 'Chat history' },
-          h('div', { class: 'ai-sidebar-header' },
-            h('button', { class: 'ai-new-chat-btn', onclick: newChat },
-              icon('send'), 'New chat'
-            ),
-            h('div', { class: 'ai-search-wrap' },
-              h('input', { 
-                class: 'ai-search-input', type: 'search', placeholder: 'Search chats…', 
-                'aria-label': 'Search chats', oninput: (e) => filterChats(e.target.value) 
-              }),
-              icon('search')
-            ),
-            h('button', { class: 'ai-sidebar-close', onclick: closeSidebar, 'aria-label': 'Close sidebar' }, icon('cross'))
-          ),
-          h('div', { class: 'ai-chat-list', role: 'list', 'aria-label': 'Conversations' }, renderChatGroups()),
-          h('div', { class: 'ai-sidebar-footer' },
-            h('button', { class: 'ai-clear-all-btn', onclick: confirmClearAll },
-              icon('cross'), 'Clear all chats'
-            ),
-            h('p', { class: 'ai-storage-notice' },
-              icon('info'), ' Chats are stored on this device only.'
-            )
-          )
-        ),
-        // Main chat area
-        h('main', { class: 'ai-main', role: 'main' },
-          h('header', { class: 'ai-header' },
-            h('button', { class: 'ai-menu-btn', onclick: openSidebar, 'aria-label': 'Open menu', 'aria-expanded': sidebarOpen }, icon('menu')),
-            h('div', { class: 'ai-header-title' },
-              h('h1', null, chat?.title || 'New Chat'),
-              h('span', { class: 'ai-badge' }, 'Kemist AI')
-            ),
-            h('div', { class: 'ai-status', 'aria-live': 'polite' },
-              h('span', { class: 'ai-status-dot', id: 'aiStatusDot' }),
-              h('span', { class: 'ai-status-text' }, groqConfigured() ? 'AI on' : 'Limited mode')
-            )
-          ),
-          h('div', { class: 'ai-messages-wrap' },
-            h('div', { class: 'ai-messages', id: 'aiMessages', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation' },
-              chat && chat.messages.length > 0
-                ? chat.messages.map((msg, i) => renderMessage(msg, i))
-                : renderEmptyState()
-            ),
-            // Scroll to bottom button
-            h('button', { 
-              class: 'ai-scroll-btn', id: 'aiScrollBtn', hidden: true,
-              onclick: scrollToBottom, 'aria-label': 'Scroll to latest' 
-            }, icon('chevron-down'))
-          ),
-          // Composer
-          h('div', { class: 'ai-composer' },
-            h('form', { class: 'ai-form', onsubmit: (e) => { e.preventDefault(); handleSend(); } },
-              h('div', { class: 'ai-textarea-wrap' },
-                h('textarea', { 
-                  id: 'aiInput', class: 'ai-textarea',
-                  placeholder: 'Ask about medicines, NAFDAC alerts, ingredients…',
-                  rows: 1, maxlength: MAX_CHARS,
-                  'aria-label': 'Message', disabled: isStreaming,
-                  oninput: autoResize
-                }),
-                h('div', { class: 'ai-char-count', id: 'aiCharCount' }, '0 / ' + MAX_CHARS)
-              ),
-              h('div', { class: 'ai-form-actions' },
-                h('button', { 
-                  class: 'btn primary ai-send-btn', type: 'submit', id: 'aiSendBtn',
-                  disabled: isStreaming, 'aria-label': 'Send message'
-                }, icon('send')),
-                h('button', { 
-                  class: 'btn ai-stop-btn', type: 'button', id: 'aiStopBtn', hidden: true,
-                  onclick: stopGeneration, 'aria-label': 'Stop generating'
-                }, icon('cross'))
-              )
-            ),
-            h('p', { class: 'ai-disclaimer' },
-              'Kemist AI can make mistakes. Not medical advice. Check with a pharmacist.'
-            )
-          )
-        )
-      )
-    );
-    return rootEl;
-  }
-
-  function groqConfigured() {
-    // Check if Groq is configured by looking at the window or trying the API
-    return window.Kemist?.groqConfigured ?? true;
-  }
-
-  function renderChatGroups() {
-    const groups = groupChats(chats);
-    return Object.entries(groups).map(([label, list]) => 
-      list.length > 0 ? h('div', { class: 'ai-chat-group' },
-        h('div', { class: 'ai-chat-group-label' }, label),
-        h('div', { class: 'ai-chat-items', role: 'list' },
-          list.map(c => renderChatItem(c))
-        )
-      ) : null
-    );
-  }
-
-  function renderChatItem(chat) {
-    const isActive = chat.id === currentChatId;
-    return h('button', {
-      class: `ai-chat-item ${isActive ? 'active' : ''}`,
-      role: 'listitem',
-      onclick: () => selectChat(chat.id),
-      oncontextmenu: (e) => showChatMenu(e, chat),
-    },
-      h('div', { class: 'ai-chat-item-main' },
-        h('div', { class: 'ai-chat-item-title' }, chat.title || 'New Chat'),
-        h('time', { class: 'ai-chat-item-time' }, formatChatTime(chat.updatedAt))
-      ),
-      h('button', { class: 'ai-chat-item-menu', 'aria-label': 'More options', onclick: (e) => { e.stopPropagation(); showChatMenu(e, chat); } },
-        icon('more-vertical')
-      )
-    );
-  }
-
-  function renderEmptyState() {
-    return h('div', { class: 'ai-empty-state' },
-      h('div', { class: 'ai-empty-icon' }, icon('ai')),
-      h('h2', null, 'How can I help with your medicines today?'),
-      h('div', { class: 'ai-suggestions' },
-        SUGGESTIONS.map(s => h('button', {
-          class: 'ai-suggestion-card',
-          onclick: () => { textareaEl.value = s.prompt; autoResize({ target: textareaEl }); handleSend(); }
-        },
-          h('div', { class: 'ai-suggestion-icon' }, icon('ai')),
-          h('div', { class: 'ai-suggestion-text' }, s.text)
-        ))
-      ),
-      h('p', { class: 'ai-disclaimer' },
-        'This AI provides information from NAFDAC records, US FDA labels, and safety alerts. It is not medical advice. Consult a healthcare professional for personal decisions.'
-      )
-    );
-  }
-
-  function renderMessage(msg, index) {
-    const isUser = msg.role === 'user';
-    const isError = msg.error === true;
-    const isEmergency = msg.mode === 'emergency';
-    const content = isUser ? escapeHtml(msg.content) : renderMarkdown(msg.content, msg.sources || []);
-    const showCaret = isStreaming && !isUser && index === (getCurrentChat()?.messages.length || 0) - 1;
-
-    return h('div', { 
-      class: `ai-message ${isUser ? 'user' : 'assistant'} ${isError ? 'error' : ''} ${isEmergency ? 'emergency' : ''}`,
-      id: `msg-${index}`,
-      role: 'article',
-      'aria-label': isUser ? 'Your message' : 'AI response'
-    },
-      // Avatar
-      h('div', { class: 'ai-message-avatar', 'aria-hidden': 'true' },
-        isUser 
-          ? h('svg', { width: '20', height: '20', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2' }, 
-              h('path', { d: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2' }), 
-              h('circle', { cx: '12', cy: '7', r: '4' })
-            )
-          : h('svg', { width: '20', height: '20', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2' },
-              h('path', { d: 'M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2z' }),
-              h('path', { d: 'M12 6v6l4 2' }), h('path', { d: 'M9 14h6' })
-            )
-      ),
-      // Content
-      h('div', { class: 'ai-message-content' },
-        h('div', { class: 'ai-message-text', html: content }),
-        // Blinking caret during streaming
-        showCaret && h('span', { class: 'ai-caret', 'aria-hidden': 'true' }),
-        // Emergency banner
-        isEmergency && h('div', { class: 'ai-emergency-banner', role: 'alert' },
-          h('strong', null, 'This sounds like an emergency'),
-          h('p', null, 'Please call 112 now, or get to the nearest hospital. Do not wait for a reply here.'),
-          h('div', { class: 'ai-emergency-actions' },
-            h('a', { class: 'btn danger', href: 'tel:112' }, icon('phone'), 'Call 112'),
-            h('a', { class: 'btn', href: '#/nearby' }, 'Find a hospital')
-          )
-        ),
-        // Error state
-        isError && h('div', { class: 'ai-error-state' },
-          h('p', null, 'Sorry, I could not answer that.'),
-          h('button', { class: 'btn small', onclick: () => regenerateLast() }, icon('refresh'), 'Retry')
-        ),
-        // Sources
-        msg.sources && msg.sources.length > 0 && h('div', { class: 'ai-sources', id: `sources-${index}` },
-          h('button', { 
-            class: 'ai-sources-toggle', 
-            onclick: (e) => toggleSources(e.currentTarget),
-            'aria-expanded': 'false', 'aria-controls': `sources-list-${index}`
-          },
-            h('span', { class: 'ai-sources-label' }, 'Sources'),
-            h('span', { class: 'ai-sources-count' }, msg.sources.length),
-            icon('chevron-down')
-          ),
-          h('div', { class: 'ai-sources-list', id: `sources-list-${index}`, hidden: true, role: 'region', 'aria-label': 'Sources' },
-            msg.sources.map((src, i) => renderSourceCard(src, i))
-          )
-        ),
-        // Message actions (copy, regenerate, feedback)
-        !isUser && h('div', { class: 'ai-message-actions', 'aria-label': 'Message actions' },
-          h('button', { class: 'ai-action-btn', onclick: () => copyMessage(content), title: 'Copy', 'aria-label': 'Copy message' }, icon('copy')),
-          h('button', { class: 'ai-action-btn', onclick: () => regenerateLast(), title: 'Regenerate', 'aria-label': 'Regenerate response' }, icon('refresh-cw')),
-          h('button', { class: 'ai-action-btn', onclick: () => rateMessage(index, 'good'), title: 'Good answer', 'aria-label': 'Good answer', 'aria-pressed': msg.rating === 'good' }, icon('thumbs-up')),
-          h('button', { class: 'ai-action-btn', onclick: () => rateMessage(index, 'bad'), title: 'Bad answer', 'aria-label': 'Bad answer', 'aria-pressed': msg.rating === 'bad' }, icon('thumbs-down'))
-        )
-      )
-    );
-  }
-
-  function renderSourceCard(src, index) {
-    const kindIcons = {
-      drug: 'package',
-      label: 'file-text',
-      alert: 'alert-triangle',
-      clinical: 'flask-conical',
-      news: 'newspaper',
-    };
-    return h('a', { 
-      class: 'ai-source-card', 
-      href: src.link || '#', 
-      target: src.external ? '_blank' : undefined,
-      rel: src.external ? 'noopener noreferrer' : undefined,
-      'data-source-id': src.id
-    },
-      h('div', { class: 'ai-source-icon' }, icon(kindIcons[src.kind] || 'file')),
-      h('div', { class: 'ai-source-info' },
-        h('div', { class: 'ai-source-title' }, src.title),
-        h('div', { class: 'ai-source-kind' }, src.kind.charAt(0).toUpperCase() + src.kind.slice(1))
-      ),
-      h('span', { class: 'ai-source-badge' }, src.id.replace('S', ''))
-    );
-  }
-
-  // ---------- Event Handlers ----------
-  function newChat() {
-    const chat = createChat();
-    chats.unshift(chat);
-    currentChatId = chat.id;
-    saveChats(chats);
-    refresh();
-  }
-
-  function selectChat(id) {
-    currentChatId = id;
-    sidebarOpen = false;
-    refresh();
-  }
-
-  function deleteChat(id) {
-    chats = chats.filter(c => c.id !== id);
-    if (currentChatId === id) currentChatId = chats[0]?.id || null;
-    saveChats(chats);
-    refresh();
-  }
-
-  function renameChat(id, newTitle) {
-    const chat = chats.find(c => c.id === id);
-    if (chat) { chat.title = newTitle; saveChats(chats); refresh(); }
-  }
-
-  function confirmClearAll() {
-    if (confirm('Clear all chat history? This cannot be undone.')) {
-      chats = [];
-      currentChatId = null;
-      localStorage.removeItem(STORAGE_KEY);
-      refresh();
-    }
-  }
-
-  function showChatMenu(e, chat) {
-    e.preventDefault();
-    e.stopPropagation();
-    // Simple context menu using prompt for rename (could be enhanced with a proper menu)
-    const action = prompt('Chat options:\n1. Rename\n2. Delete\n3. Cancel', '1');
-    if (action === '1') {
-      const newTitle = prompt('New title:', chat.title);
-      if (newTitle && newTitle.trim()) renameChat(chat.id, newTitle.trim());
-    } else if (action === '2') {
-      if (confirm(`Delete "${chat.title}"?`)) deleteChat(chat.id);
-    }
-  }
-
-  function filterChats(query) {
-    const items = $$('.ai-chat-item');
-    const q = query.toLowerCase();
-    items.forEach(item => {
-      const title = item.querySelector('.ai-chat-item-title').textContent.toLowerCase();
-      item.hidden = !title.includes(q);
-    });
-  }
-
-  function openSidebar() { sidebarOpen = true; refresh(); }
-  function closeSidebar() { sidebarOpen = false; refresh(); }
-
-  function autoResize(e) {
-    const ta = e.target;
-    ta.style.height = 'auto';
-    const h = Math.min(ta.scrollHeight, 180);
-    ta.style.height = h + 'px';
-    updateCharCount(ta.value.length);
-  }
-
-  function updateCharCount(len) {
-    if (charCountEl) charCountEl.textContent = `${len} / ${MAX_CHARS}`;
-    if (sendBtn) sendBtn.disabled = len === 0 || len > MAX_CHARS || isStreaming;
-  }
-
-  function scrollToBottom() {
-    if (messagesEl) {
-      messagesEl.scrollTop = messagesEl.scrollHeight;
-      userScrolledUp = false;
-      if (scrollBtn) scrollBtn.hidden = true;
-    }
-  }
-
-  function handleScroll() {
-    if (!messagesEl) return;
-    const { scrollTop, scrollHeight, clientHeight } = messagesEl;
-    const atBottom = scrollHeight - scrollTop - clientHeight < 50;
-    userScrolledUp = !atBottom;
-    if (scrollBtn) scrollBtn.hidden = atBottom || isStreaming;
-  }
-
-  async function handleSend() {
-    const text = textareaEl?.value?.trim();
-    if (!text || text.length < 2 || isStreaming) return;
-
-    let chat = getCurrentChat();
-    if (!chat) { chat = createChat(); chats.unshift(chat); currentChatId = chat.id; }
-
-    isStreaming = true;
-    streamController = new AbortController();
-    textareaEl.value = '';
-    autoResize({ target: textareaEl });
-    textareaEl.disabled = true;
-    if (sendBtn) sendBtn.hidden = true;
-    if (stopBtn) stopBtn.hidden = false;
-
-    // Add user message
-    addMessage(chat, 'user', text);
-    refreshMessages();
-    scrollToBottom();
-
-    try {
-      // Try streaming first
-      await streamChat(chat, text);
-    } catch (e) {
-      console.warn('[chat] Streaming failed, falling back:', e.message);
-      // Fallback to non-streaming
-      try {
-        const res = await api('/api/chat', { 
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, 
-          body: JSON.stringify({ message: text, history: chat.messages.slice(-12).map(m => ({ role: m.role, content: m.content })) }) 
-        });
-        addMessage(chat, 'assistant', res.answer, res.sources);
-        if (res.mode === 'emergency') chat.messages[chat.messages.length - 1].mode = 'emergency';
-      } catch (err) {
-        addMessage(chat, 'assistant', `Sorry, I encountered an error: ${err.message}. Please try again.`, [], { error: true });
-      }
-    } finally {
-      isStreaming = false;
-      streamController = null;
-      textareaEl.disabled = false;
-      if (sendBtn) sendBtn.hidden = false;
-      if (stopBtn) stopBtn.hidden = true;
-      textareaEl.focus();
-      refreshMessages();
-    }
-  }
-
-  async function streamChat(chat, text) {
-    const history = chat.messages.slice(-12).map(m => ({ role: m.role, content: m.content }));
-    const res = await fetch('/api/chat/stream', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, history }),
-      signal: streamController.signal,
-    });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-      if (res.status === 429) throw new Error('Rate limited. Please wait a moment.');
-      throw new Error(err.error || 'Stream failed');
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let assistantMsg = { role: 'assistant', content: '', sources: [] };
-    let msgIndex = chat.messages.length;
-    chat.messages.push(assistantMsg);
-    refreshMessages();
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const data = line.slice(6).trim();
-          if (data === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(data);
-            if (parsed.type === 'token') {
-              assistantMsg.content += parsed.content;
-              refreshMessage(msgIndex);
-              if (!userScrolledUp) scrollToBottom();
-            } else if (parsed.type === 'done') {
-              assistantMsg.sources = parsed.sources || [];
-              assistantMsg.mode = parsed.mode;
-            } else if (parsed.type === 'emergency' || parsed.type === 'greeting' || parsed.type === 'no-data') {
-              assistantMsg.content = parsed.content;
-              assistantMsg.mode = parsed.type;
-              refreshMessage(msgIndex);
-            } else if (parsed.error) {
-              throw new Error(parsed.error);
-            }
-          } catch (e) {
-            if (e instanceof SyntaxError) continue; // ignore parse errors
-            throw e;
-          }
+    for (const line of lines) {
+      if (line.startsWith('data: ')) {
+        const data = line.slice(6).trim();
+        if (data === '[DONE]') {
+          events.push({ type: 'done' });
+          continue;
+        }
+        try {
+          const parsed = JSON.parse(data);
+          events.push(parsed);
+        } catch (e) {
+          // ignore parse errors
         }
       }
     }
-    updateChatTitle(chat);
-    saveChats(chats);
+
+    return { events, remaining };
   }
 
-  function stopGeneration() {
-    if (streamController) streamController.abort();
-    isStreaming = false;
-    streamController = null;
-    textareaEl.disabled = false;
-    if (sendBtn) sendBtn.hidden = false;
-    if (stopBtn) stopBtn.hidden = true;
-    textareaEl.focus();
-  }
-
-  function regenerateLast() {
-    const chat = getCurrentChat();
-    if (!chat || chat.messages.length === 0) return;
-    // Find last user message
-    const lastUserIdx = [...chat.messages].reverse().findIndex(m => m.role === 'user');
-    if (lastUserIdx === -1) return;
-    const lastUserMsg = chat.messages[chat.messages.length - 1 - lastUserIdx];
-    // Remove all messages after that user message
-    chat.messages = chat.messages.slice(0, chat.messages.length - lastUserIdx);
-    saveChats(chats);
-    handleSend(lastUserMsg.content);
-  }
-
-  function copyMessage(html) {
-    // Extract text content from HTML
-    const temp = document.createElement('div');
-    temp.innerHTML = html;
-    const text = temp.textContent || temp.innerText || '';
-    navigator.clipboard.writeText(text).then(() => {
-      // Show toast
-      const toast = h('div', { class: 'ai-toast' }, 'Copied!');
-      document.body.appendChild(toast);
-      setTimeout(() => toast.remove(), 2000);
-    });
-  }
-
-  function rateMessage(index, rating) {
-    const chat = getCurrentChat();
-    if (!chat || index >= chat.messages.length) return;
-    const msg = chat.messages[index];
-    if (msg.role !== 'assistant') return;
-    msg.rating = rating === msg.rating ? null : rating;
-    saveChats(chats);
-    refreshMessage(index);
-  }
-
-  function toggleSources(btn) {
-    const expanded = btn.getAttribute('aria-expanded') === 'true';
-    btn.setAttribute('aria-expanded', String(!expanded));
-    const list = $('#sources-list-' + btn.closest('.ai-sources').id.split('-')[1]);
-    if (list) list.hidden = expanded;
-    btn.querySelector('svg').style.transform = expanded ? '' : 'rotate(180deg)';
-  }
-
-  // ---------- Refresh Functions ----------
-  function refresh() {
-    if (!rootEl) return;
-    const newRoot = render();
-    rootEl.replaceWith(newRoot);
-    rootEl = newRoot;
-    bindElements();
-  }
-
-  function refreshMessages() {
-    const chat = getCurrentChat();
-    if (!messagesEl) return;
-    if (!chat || chat.messages.length === 0) {
-      messagesEl.replaceChildren(renderEmptyState());
-    } else {
-      messagesEl.replaceChildren(...chat.messages.map((msg, i) => renderMessage(msg, i)));
+  // ---------- Chat View ----------
+  class ChatView {
+    constructor() {
+      this.chats = loadChats();
+      this.currentChatId = null;
+      this.abortController = null;
+      this.isStreaming = false;
+      this.scrollLock = false;
+      this.sidebarOpen = false;
+      this.searchQuery = '';
+      this.render();
+      this.bindEvents();
+      window.addEventListener('hashchange', () => this.handleHashChange());
+      this.handleHashChange();
     }
-    // Re-bind citation badges
-    bindCitations();
-  }
 
-  function refreshMessage(index) {
-    const chat = getCurrentChat();
-    if (!chat || index >= chat.messages.length) return;
-    const oldEl = $(`#msg-${index}`, messagesEl);
-    const newEl = renderMessage(chat.messages[index], index);
-    if (oldEl) oldEl.replaceWith(newEl);
-    bindCitations();
-  }
+    handleHashChange() {
+      const hash = location.hash.slice(1);
+      if (hash.startsWith('chat/')) {
+        const id = hash.slice(5);
+        this.selectChat(id);
+      }
+    }
 
-  function bindElements() {
-    messagesEl = $('#aiMessages');
-    textareaEl = $('#aiInput');
-    sendBtn = $('#aiSendBtn');
-    stopBtn = $('#aiStopBtn');
-    scrollBtn = $('#aiScrollBtn');
-    statusDot = $('#aiStatusDot');
-    charCountEl = $('#aiCharCount');
-    if (messagesEl) messagesEl.addEventListener('scroll', handleScroll);
-    if (textareaEl) {
-      textareaEl.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
+    render() {
+      const root = document.getElementById('app');
+      if (!root) return;
+
+      root.innerHTML = '';
+      root.append(this.buildPage());
+    }
+
+    buildPage() {
+      return h('div', { class: 'ai-page' }, [
+        this.buildSidebarOverlay(),
+        this.buildLayout(),
+        this.buildToastContainer(),
+      ]);
+    }
+
+    buildSidebarOverlay() {
+      return h('div', {
+        class: 'ai-sidebar-overlay',
+        hidden: !this.sidebarOpen,
+        onclick: () => this.toggleSidebar(false),
       });
     }
+
+    buildLayout() {
+      return h('div', { class: 'ai-layout' }, [
+        this.buildSidebar(),
+        this.buildMain(),
+      ]);
+    }
+
+    buildSidebar() {
+      const grouped = this.groupChatsByDate(this.chats);
+      return h('aside', { class: 'ai-sidebar', hidden: this.chats.length === 0 }, [
+        h('div', { class: 'ai-sidebar-header' }, [
+          h('button', { class: 'ai-new-chat-btn', onclick: () => this.newChat() }, [
+            icon('file'),
+            'New Chat',
+          ]),
+          h('div', { class: 'ai-search-wrap' }, [
+            h('input', {
+              class: 'ai-search-input',
+              type: 'search',
+              placeholder: 'Search chats...',
+              value: this.searchQuery,
+              oninput: (e) => { this.searchQuery = e.target.value; this.renderSidebar(); },
+              'aria-label': 'Search chats',
+            }),
+            icon('search'),
+          ]),
+          h('button', {
+            class: 'ai-sidebar-close',
+            onclick: () => this.toggleSidebar(false),
+            'aria-label': 'Close sidebar',
+          }, icon('cross')),
+        ]),
+        h('nav', { class: 'ai-chat-list', role: 'list', 'aria-label': 'Chat history' }, this.renderSidebarItems(grouped)),
+        h('div', { class: 'ai-sidebar-footer' }, [
+          h('button', { class: 'ai-clear-all-btn', onclick: () => this.clearAllChats() }, [
+            icon('refresh-cw'),
+            'Clear All',
+          ]),
+          h('div', { class: 'ai-storage-notice' }, [
+            icon('info'),
+            'Chats are saved locally in your browser (up to 50). They are not synced across devices.',
+          ]),
+        ]),
+      ]);
+    }
+
+    groupChatsByDate(chats) {
+      const groups = {};
+      for (const chat of chats) {
+        const date = new Date(chat.updatedAt);
+        const today = new Date();
+        const yesterday = new Date(today);
+        yesterday.setDate(yesterday.getDate() - 1);
+
+        let label;
+        if (date.toDateString() === today.toDateString()) label = 'Today';
+        else if (date.toDateString() === yesterday.toDateString()) label = 'Yesterday';
+        else label = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+
+        if (!groups[label]) groups[label] = [];
+        groups[label].push(chat);
+      }
+      return groups;
+    }
+
+    renderSidebarItems(grouped) {
+      const nodes = [];
+      const query = this.searchQuery.toLowerCase();
+      for (const [label, chats] of Object.entries(grouped)) {
+        const filtered = chats.filter(c => c.title.toLowerCase().includes(query));
+        if (!filtered.length) continue;
+        nodes.push(h('div', { class: 'ai-chat-group' }, [
+          h('div', { class: 'ai-chat-group-label' }, label),
+          h('div', { class: 'ai-chat-items', role: 'list' }, filtered.map(c => this.buildChatItem(c))),
+        ]));
+      }
+      if (!nodes.length) {
+        nodes.push(h('div', { class: 'ai-chat-group' }, [
+          h('div', { class: 'ai-chat-group-label' }, 'No chats found'),
+        ]));
+      }
+      return nodes;
+    }
+
+    buildChatItem(chat) {
+      const isActive = chat.id === this.currentChatId;
+      const time = new Date(chat.updatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+      return h('button', {
+        class: `ai-chat-item${isActive ? ' active' : ''}`,
+        onclick: () => this.selectChat(chat.id),
+        role: 'listitem',
+        'aria-current': isActive ? 'true' : 'false',
+      }, [
+        h('div', { class: 'ai-chat-item-main' }, [
+          h('span', { class: 'ai-chat-item-title' }, chat.title),
+          h('span', { class: 'ai-chat-item-time' }, time),
+        ]),
+        h('button', { class: 'ai-chat-item-menu', onclick: (e) => { e.stopPropagation(); this.showChatMenu(chat); }, 'aria-label': 'Chat options' }, icon('more-vertical')),
+      ]);
+    }
+
+    showChatMenu(chat) {
+      const menu = h('div', { class: 'ai-chat-menu', role: 'menu' }, [
+        h('button', { role: 'menuitem', onclick: () => { this.renameChat(chat); document.body.removeChild(menu); } }, 'Rename'),
+        h('button', { role: 'menuitem', onclick: () => { this.duplicateChat(chat); document.body.removeChild(menu); } }, 'Duplicate'),
+        h('button', { role: 'menuitem', class: 'text-red', onclick: () => { this.deleteChat(chat.id); document.body.removeChild(menu); } }, 'Delete'),
+      ]);
+      document.body.appendChild(menu);
+      const rect = event.target.getBoundingClientRect();
+      menu.style.position = 'fixed';
+      menu.style.top = `${rect.bottom}px`;
+      menu.style.left = `${rect.left}px`;
+      menu.style.zIndex = 100;
+      const closeMenu = () => { document.body.removeChild(menu); document.removeEventListener('click', closeMenu); };
+      setTimeout(() => document.addEventListener('click', closeMenu), 0);
+    }
+
+    buildMain() {
+      return h('main', { class: 'ai-main' }, [
+        this.buildHeader(),
+        this.buildMessagesWrap(),
+        this.buildComposer(),
+      ]);
+    }
+
+    buildHeader() {
+      return h('header', { class: 'ai-header' }, [
+        h('button', { class: 'ai-menu-btn', onclick: () => this.toggleSidebar(true), 'aria-label': 'Open sidebar' }, icon('menu')),
+        h('div', { class: 'ai-header-title' }, [
+          h('h1', {}, this.currentChat ? this.currentChat.title : 'Kemist Assistant'),
+        ]),
+        h('span', { class: 'ai-badge' }, 'AI'),
+        h('div', { class: 'ai-status' }, [
+          h('span', { class: 'ai-status-dot' }),
+          h('span', { class: 'ai-status-text' }, 'Ready'),
+        ]),
+      ]);
+    }
+
+    buildMessagesWrap() {
+      return h('div', { class: 'ai-messages-wrap' }, [
+        h('div', { class: 'ai-messages', role: 'log', 'aria-live': 'polite', 'aria-atomic': 'false' }, this.currentChat ? this.renderMessages(this.currentChat.messages) : this.buildEmptyState()),
+        h('button', { class: 'ai-scroll-btn', hidden: true, onclick: () => this.scrollToBottom(), 'aria-label': 'Scroll to bottom' }, icon('chevron-down')),
+      ]);
+    }
+
+    buildEmptyState() {
+      return h('div', { class: 'ai-empty-state' }, [
+        h('div', { class: 'ai-empty-icon' }, icon('ai')),
+        h('h2', {}, 'Ask me anything about medicines'),
+        h('p', {}, 'I can check NAFDAC registrations, explain what medicines are used for, show safety alerts, and help you find nearby pharmacies.'),
+        h('div', { class: 'ai-suggestions' }, SUGGESTIONS.map(s => h('button', { class: 'ai-suggestion-card', onclick: () => this.sendMessage(s.prompt) }, [
+          h('div', { class: 'ai-suggestion-icon' }, icon('clinical')),
+          h('span', { class: 'ai-suggestion-text' }, s.text),
+        ]))),
+      ]);
+    }
+
+    renderMessages(messages) {
+      return messages.map((msg, i) => this.buildMessage(msg, i));
+    }
+
+    buildMessage(msg, index) {
+      const isUser = msg.role === 'user';
+      const isError = msg.role === 'error';
+      const showActions = !isUser && !isError;
+      return h('div', { class: `ai-message${isUser ? ' user' : ''}${isError ? ' error' : ''}`, 'data-index': index }, [
+        h('div', { class: 'ai-message-avatar' }, isUser ? icon('user') : icon('ai')),
+        h('div', { class: 'ai-message-content' }, [
+          h('div', { class: 'ai-message-text' }, { html: renderMarkdown(msg.content, msg.sources) }),
+          msg.sources?.length && this.buildSources(msg.sources),
+          isError && h('div', { class: 'ai-error-state' }, [
+            h('button', { onclick: () => this.regenerateMessage(index) }, 'Try again'),
+          ]),
+          showActions && this.buildMessageActions(index),
+        ]),
+      ]);
+    }
+
+    buildSources(sources) {
+      return h('div', { class: 'ai-sources' }, [
+        h('button', {
+          class: 'ai-sources-toggle',
+          'aria-expanded': 'false',
+          'aria-controls': 'ai-sources-list',
+          onclick: (e) => this.toggleSources(e.currentTarget),
+        }, [
+          'Sources',
+          h('span', { class: 'ai-sources-count' }, sources.length),
+          icon('chevron-down'),
+        ]),
+        h('div', { class: 'ai-sources-list', id: 'ai-sources-list', hidden: true }, sources.map((src, i) =>
+          h('a', { class: 'ai-source-card', href: src.link, target: '_blank', rel: 'noopener noreferrer', 'data-source-id': src.id }, [
+            h('div', { class: 'ai-source-icon' }, icon(src.kind === 'drug' ? 'file' : src.kind === 'label' ? 'clinical' : src.kind === 'alert' ? 'alert' : 'news')),
+            h('div', { class: 'ai-source-info' }, [
+              h('span', { class: 'ai-source-title' }, src.title),
+              h('span', { class: 'ai-source-kind' }, src.kind),
+            ]),
+            h('span', { class: 'ai-source-badge' }, i + 1),
+          ])
+        )),
+      ]);
+    }
+
+    toggleSources(btn) {
+      const expanded = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', !expanded);
+      const list = btn.parentElement.querySelector('.ai-sources-list');
+      list.hidden = expanded;
+    }
+
+    buildMessageActions(index) {
+      return h('div', { class: 'ai-message-actions' }, [
+        h('button', { class: 'ai-action-btn', onclick: () => this.copyMessage(index), 'aria-label': 'Copy message' }, icon('copy')),
+        h('button', { class: 'ai-action-btn', onclick: () => this.regenerateMessage(index), 'aria-label': 'Regenerate response' }, icon('refresh-cw')),
+        h('button', { class: 'ai-action-btn', onclick: () => this.toggleFeedback(index), 'aria-label': 'Send feedback' }, icon('thumbs-up')),
+      ]);
+    }
+
+    buildComposer() {
+      return h('footer', { class: 'ai-composer' }, [
+        h('form', { class: 'ai-form', onsubmit: (e) => { e.preventDefault(); this.sendMessage(); } }, [
+          h('div', { class: 'ai-textarea-wrap' }, [
+            h('textarea', {
+              class: 'ai-textarea',
+              placeholder: 'Ask about a medicine, NAFDAC number, or nearby pharmacies...',
+              rows: 1,
+              oninput: (e) => this.autoResize(e.target),
+              onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.sendMessage(); } },
+              disabled: this.isStreaming,
+              'aria-label': 'Your message',
+            }),
+            h('span', { class: 'ai-char-count' }, '0/500'),
+          ]),
+          h('div', { class: 'ai-form-actions' }, [
+            h('button', { class: 'ai-stop-btn', type: 'button', hidden: !this.isStreaming, onclick: () => this.stopStreaming(), 'aria-label': 'Stop generating' }, icon('cross')),
+            h('button', { class: 'ai-send-btn', type: 'submit', disabled: this.isStreaming, 'aria-label': 'Send message' }, icon('send')),
+          ]),
+        ]),
+        h('p', { class: 'ai-disclaimer' }, 'Kemist provides information only, not medical advice. Consult a pharmacist or doctor for health decisions. In emergencies, call 112.'),
+      ]);
+    }
+
+    buildToastContainer() {
+      return h('div', { id: 'ai-toast-container', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    }
+
+    bindEvents() {
+      // Event delegation for dynamic elements
+      document.addEventListener('click', (e) => {
+        if (e.target.closest('.cite-badge')) {
+          this.showSourceHover(e.target);
+        }
+      });
+    }
+
+    autoResize(textarea) {
+      textarea.style.height = 'auto';
+      textarea.style.height = Math.min(textarea.scrollHeight, 180) + 'px';
+      const count = textarea.value.length;
+      textarea.parentElement.querySelector('.ai-char-count').textContent = `${count}/500`;
+    }
+
+    toggleSidebar(open) {
+      this.sidebarOpen = open;
+      this.renderSidebar();
+    }
+
+    renderSidebar() {
+      const sidebar = document.query('.ai-sidebar');
+      const overlay = document.query('.ai-sidebar-overlay');
+      if (sidebar) {
+        sidebar.hidden = this.chats.length === 0;
+        const list = sidebar.querySelector('.ai-chat-list');
+        if (list) {
+          const grouped = this.groupChatsByDate(this.chats);
+          list.replaceChildren(...this.renderSidebarItems(grouped));
+        }
+      }
+      if (overlay) overlay.hidden = !this.sidebarOpen;
+    }
+
+    newChat() {
+      this.currentChatId = null;
+      this.currentChat = null;
+      history.pushState(null, '', '#ai');
+      this.renderMain();
+      this.toggleSidebar(false);
+    }
+
+    selectChat(id) {
+      const chat = this.chats.find(c => c.id === id);
+      if (!chat) return;
+      this.currentChatId = id;
+      this.currentChat = chat;
+      history.pushState(null, '', `#chat/${id}`);
+      this.renderMain();
+      this.toggleSidebar(false);
+    }
+
+    deleteChat(id) {
+      this.chats = this.chats.filter(c => c.id !== id);
+      saveChats(this.chats);
+      if (this.currentChatId === id) this.newChat();
+      this.renderSidebar();
+    }
+
+    renameChat(chat) {
+      const newTitle = prompt('Rename chat:', chat.title);
+      if (newTitle && newTitle.trim()) {
+        chat.title = newTitle.trim();
+        saveChats(this.chats);
+        this.renderSidebar();
+        if (this.currentChatId === chat.id) this.renderMain();
+      }
+    }
+
+    duplicateChat(chat) {
+      const newChat = { ...chat, id: uuid(), createdAt: now(), updatedAt: now() };
+      this.chats.unshift(newChat);
+      pruneChats(this.chats);
+      saveChats(this.chats);
+      this.renderSidebar();
+      this.selectChat(newChat.id);
+    }
+
+    clearAllChats() {
+      if (confirm('Delete all chats? This cannot be undone.')) {
+        this.chats = [];
+        saveChats(this.chats);
+        this.newChat();
+        this.renderSidebar();
+      }
+    }
+
+    renderMain() {
+      const main = document.query('.ai-main');
+      if (!main) return;
+      main.replaceChildren(this.buildHeader(), this.buildMessagesWrap(), this.buildComposer());
+      this.scrollToBottom();
+    }
+
+    get messagesEl() {
+      return document.query('.ai-messages');
+    }
+
+    get scrollBtn() {
+      return document.query('.ai-scroll-btn');
+    }
+
+    scrollToBottom() {
+      if (this.messagesEl) this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+    }
+
+    handleScroll() {
+      if (!this.messagesEl || !this.scrollBtn) return;
+      const { scrollTop, scrollHeight, clientHeight } = this.messagesEl;
+      const nearBottom = scrollHeight - scrollTop - clientHeight < 100;
+      this.scrollBtn.hidden = nearBottom || scrollTop < 200;
+    }
+
+    async sendMessage(text) {
+      const textarea = document.query('.ai-textarea');
+      const message = text || textarea?.value?.trim();
+      if (!message || this.isStreaming) return;
+
+      if (textarea) {
+        textarea.value = '';
+        textarea.style.height = 'auto';
+        textarea.parentElement.querySelector('.ai-char-count').textContent = '0/500';
+      }
+
+      // Create new chat if needed
+      if (!this.currentChatId) {
+        this.currentChat = createChat();
+        this.chats.unshift(this.currentChat);
+        this.currentChatId = this.currentChat.id;
+        history.pushState(null, '', `#chat/${this.currentChatId}`);
+      }
+
+      // Add user message
+      addMessage(this.currentChat, 'user', message);
+      saveChats(this.chats);
+      this.renderMain();
+      this.scrollToBottom();
+      this.renderSidebar();
+
+      // Show emergency banner if detected
+      const { EMERGENCY, EMERGENCY_ANSWER, GREETING, GREETING_ANSWER } = await import('./assistant.js').catch(() => ({ EMERGENCY: null }));
+      if (EMERGENCY && EMERGENCY.test(message)) {
+        this.addAssistantMessage(EMERGENCY_ANSWER, [], 'emergency');
+        return;
+      }
+      if (GREETING && GREETING.test(message)) {
+        this.addAssistantMessage(GREETING_ANSWER, [], 'greeting');
+        return;
+      }
+
+      // Stream from API
+      this.isStreaming = true;
+      this.updateComposerState();
+      this.abortController = new AbortController();
+
+      try {
+        const res = await api('/api/chat/stream', {
+          method: 'POST',
+          body: JSON.stringify({ message, history: this.currentChat.messages.slice(-4) }),
+          signal: this.abortController.signal,
+        });
+
+        // Parse SSE stream
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let assistantContent = '';
+        let sources = [];
+        let messageEl = null;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              const data = line.slice(6).trim();
+              if (data === '[DONE]') continue;
+              try {
+                const parsed = JSON.parse(data);
+                if (parsed.type === 'token') {
+                  assistantContent += parsed.content;
+                  if (!messageEl) {
+                    messageEl = this.addAssistantMessage('', [], 'streaming');
+                  }
+                  this.updateStreamingMessage(messageEl, assistantContent);
+                } else if (parsed.type === 'done') {
+                  sources = parsed.sources || [];
+                } else if (parsed.type === 'emergency') {
+                  this.addAssistantMessage(parsed.content, [], 'emergency');
+                  return;
+                } else if (parsed.type === 'greeting') {
+                  this.addAssistantMessage(parsed.content, [], 'greeting');
+                  return;
+                } else if (parsed.type === 'no-data') {
+                  this.addAssistantMessage(parsed.content, [], 'no-data');
+                  return;
+                } else if (parsed.error) {
+                  throw new Error(parsed.error);
+                }
+              } catch (e) {
+                // ignore parse errors
+              }
+            }
+          }
+        }
+
+        // Finalize
+        if (messageEl) {
+          this.finalizeMessage(messageEl, assistantContent, sources);
+        } else if (assistantContent) {
+          this.addAssistantMessage(assistantContent, sources);
+        }
+
+        // Update chat
+        if (this.currentChat) {
+          this.currentChat.messages[this.currentChat.messages.length - 1].content = assistantContent;
+          this.currentChat.messages[this.currentChat.messages.length - 1].sources = sources;
+          updateChatTitle(this.currentChat);
+          saveChats(this.chats);
+          this.renderSidebar();
+        }
+
+      } catch (e) {
+        if (e.name !== 'AbortError') {
+          console.error('Stream error:', e);
+          this.addAssistantMessage('Something went wrong. Please try again.', [], 'error');
+        }
+      } finally {
+        this.isStreaming = false;
+        this.abortController = null;
+        this.updateComposerState();
+      }
+    }
+
+    addAssistantMessage(content, sources, mode = 'ai') {
+      const msg = { role: mode === 'error' ? 'error' : 'assistant', content, sources };
+      if (this.currentChat) {
+        this.currentChat.messages.push(msg);
+      }
+      this.renderMain();
+      this.scrollToBottom();
+      return this.messagesEl?.lastElementChild;
+    }
+
+    updateStreamingMessage(messageEl, content) {
+      const textEl = messageEl.querySelector('.ai-message-text');
+      if (textEl) {
+        textEl.innerHTML = renderMarkdown(content, []) + '<span class="ai-caret"></span>';
+      }
+      this.scrollToBottom();
+    }
+
+    finalizeMessage(messageEl, content, sources) {
+      const textEl = messageEl.querySelector('.ai-message-text');
+      if (textEl) {
+        textEl.innerHTML = renderMarkdown(content, sources);
+      }
+      if (sources.length) {
+        const contentEl = messageEl.querySelector('.ai-message-content');
+        const sourcesEl = this.buildSources(sources);
+        contentEl.appendChild(sourcesEl);
+      }
+      const actionsEl = this.buildMessageActions(this.currentChat.messages.length - 1);
+      const contentEl = messageEl.querySelector('.ai-message-content');
+      contentEl.appendChild(actionsEl);
+      this.scrollToBottom();
+    }
+
+    updateComposerState() {
+      const textarea = document.query('.ai-textarea');
+      const sendBtn = document.query('.ai-send-btn');
+      const stopBtn = document.query('.ai-stop-btn');
+      if (textarea) textarea.disabled = this.isStreaming;
+      if (sendBtn) sendBtn.disabled = this.isStreaming;
+      if (stopBtn) stopBtn.hidden = !this.isStreaming;
+    }
+
+    stopStreaming() {
+      if (this.abortController) {
+        this.abortController.abort();
+      }
+      this.isStreaming = false;
+      this.updateComposerState();
+    }
+
+    copyMessage(index) {
+      const msg = this.currentChat?.messages[index];
+      if (msg) {
+        navigator.clipboard.writeText(msg.content);
+        this.showToast('Copied to clipboard');
+      }
+    }
+
+    regenerateMessage(index) {
+      if (index < 0 || !this.currentChat) return;
+      const userMsgIndex = this.currentChat.messages.findIndex((m, i) => i > index && m.role === 'user');
+      const userMsg = this.currentChat.messages[index - 1];
+      if (userMsg && userMsg.role === 'user') {
+        // Remove messages from this point
+        this.currentChat.messages.splice(index);
+        saveChats(this.chats);
+        this.sendMessage(userMsg.content);
+      }
+    }
+
+    toggleFeedback(index) {
+      // Placeholder for feedback
+      this.showToast('Feedback recorded');
+    }
+
+    showSourceHover(badge) {
+      const sourceId = badge.getAttribute('data-source');
+      const source = this.currentChat?.messages.flatMap(m => m.sources || []).find(s => s.id === sourceId);
+      if (!source) return;
+
+      const existing = document.query('.ai-source-hover');
+      if (existing) existing.remove();
+
+      const hover = h('div', { class: 'ai-source-hover' }, [
+        h('strong', {}, source.title),
+        h('p', {}, source.kind),
+        h('a', { href: source.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open source'),
+      ]);
+      document.body.appendChild(hover);
+
+      const rect = badge.getBoundingClientRect();
+      hover.style.top = `${rect.top - hover.offsetHeight - 8}px`;
+      hover.style.left = `${rect.left}px`;
+
+      const removeHover = () => { hover.remove(); document.removeEventListener('click', removeHover); };
+      setTimeout(() => document.addEventListener('click', removeHover), 0);
+    }
+
+    showToast(message) {
+      const container = document.getElementById('ai-toast-container');
+      if (!container) return;
+      const toast = h('div', { class: 'ai-toast' }, message);
+      container.appendChild(toast);
+      setTimeout(() => toast.remove(), 3000);
+    }
   }
 
-  function bindCitations() {
-    $$('.cite-badge').forEach(badge => {
-      badge.addEventListener('click', () => showSourceHover(badge));
-      badge.addEventListener('focus', () => showSourceHover(badge));
-      badge.addEventListener('blur', () => hideSourceHover(badge));
-    });
+  // Initialize when DOM is ready
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => new ChatView());
+  } else {
+    new ChatView();
   }
 
-  function showSourceHover(badge) {
-    const sourceId = badge.dataset.source;
-    const chat = getCurrentChat();
-    if (!chat) return;
-    const source = chat.messages.flatMap(m => m.sources || []).find(s => s.id === sourceId);
-    if (!source) return;
-    // Create hover card
-    const card = h('div', { class: 'ai-source-hover' },
-      h('strong', null, source.title),
-      h('p', null, source.kind.charAt(0).toUpperCase() + source.kind.slice(1)),
-      source.link && h('a', { href: source.link, target: source.external ? '_blank' : undefined, rel: 'noopener noreferrer' }, 'Open source')
-    );
-    badge.appendChild(card);
-  }
-
-  function hideSourceHover(badge) {
-    const card = badge.querySelector('.ai-source-hover');
-    if (card) card.remove();
-  }
-
-  // ---------- Initialize ----------
-  function init() {
-    const viewEl = window.Kemist.viewEl();
-    viewEl.replaceChildren(render());
-    bindElements();
-  }
-
-  window.Kemist.views.ai = init;
+  // Expose for router
+  window.Kemist = window.Kemist || {};
+  window.Kemist.views = window.Kemist.views || {};
+  window.Kemist.views.ai = () => new ChatView();
 })();

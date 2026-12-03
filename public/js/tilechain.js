@@ -7,13 +7,15 @@
   'use strict';
 
   /**
-   * Default tile providers in order of preference
-   * Each provider can have a dark variant for dark theme
+   * Default tile providers in order of preference.
+   * The "configured" provider is filled from /api/meta (MAP_TILE_URL, Geoapify,
+   * or the keyless CARTO Positron default). CARTO and OSM are keyless fallbacks;
+   * CARTO stays reachable on networks that block tile.openstreetmap.org.
    */
   const DEFAULT_PROVIDERS = [
     {
       name: 'configured',
-      url: null, // Will be filled from /api/meta
+      url: null,
       attribution: null,
       subdomains: 'abc',
       darkUrl: null,
@@ -21,10 +23,10 @@
     },
     {
       name: 'carto',
-      url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
       subdomains: 'abcd',
-      darkUrl: 'https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png',
+      darkUrl: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
       darkAttribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
     },
     {
@@ -32,7 +34,7 @@
       url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       subdomains: 'abc',
-      darkUrl: null, // OSM doesn't have official dark variant
+      darkUrl: null,
       darkAttribution: null
     }
   ];

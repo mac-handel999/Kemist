@@ -216,13 +216,13 @@ describe('TileChain', () => {
   });
 
   test('TileChain loads persisted provider on init', () => {
-    sessionStorage.setItem('kemist-tile-provider', '2');
+    sessionStorage.setItem('kemist-tile-provider', '1');
     
     const map = L.map('map');
     const chain = new global.TileChain(map);
     
-    assert.strictEqual(chain.currentProviderIndex, 2);
-    assert.strictEqual(chain.lastWorkingProvider, 2);
+    assert.strictEqual(chain.currentProviderIndex, 1);
+    assert.strictEqual(chain.lastWorkingProvider, 1);
   });
 
   test('TileChain handles all providers failing', () => {
