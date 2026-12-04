@@ -4,13 +4,12 @@ const store = require('../db');
 
 function tileConfig() {
   const geo = process.env.GEOAPIFY_API_KEY;
-  // Default to CARTO's keyless raster basemap (Positron). It is free with
-  // attribution and reachable on networks where tile.openstreetmap.org is
-  // blocked. Override with MAP_TILE_URL or GEOAPIFY_API_KEY when available.
+  // Default to OpenStreetMap standard tiles. No API key required.
+  // Override with MAP_TILE_URL or GEOAPIFY_API_KEY when available.
   const url = process.env.MAP_TILE_URL
-    || (geo ? `https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=${geo}` : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png');
+    || (geo ? `https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=${geo}` : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
   const attribution = process.env.MAP_TILE_ATTRIBUTION
-    || (!process.env.MAP_TILE_URL && geo ? 'Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a> | &copy; OpenStreetMap contributors' : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>');
+    || (!process.env.MAP_TILE_URL && geo ? 'Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a> | &copy; OpenStreetMap contributors' : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors');
   return { url, attribution };
 }
 

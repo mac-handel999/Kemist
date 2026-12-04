@@ -1,5 +1,5 @@
 // TileChain Tests
-// Tests for tilechain.js: switching, reset on load, final failure
+// Tests for tilechain.js: tile loading, error handling, retry
 
 const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert');
@@ -42,6 +42,7 @@ function setupDOM() {
   global.MutationObserver = class MutationObserver {
     constructor() {}
     observe() {}
+    unobserve() {}
     disconnect() {}
     takeRecords() { return []; }
   };
@@ -122,36 +123,22 @@ describe('TileChain', () => {
     assert.ok(typeof global.TileChain === 'function');
   });
 
-  test('DEFAULT_TILE_PROVIDERS has 3 providers', () => {
-    assert.ok(global.DEFAULT_TILE_PROVIDERS);
-    assert.strictEqual(global.DEFAULT_TILE_PROVIDERS.length, 3);
-    assert.strictEqual(global.DEFAULT_TILE_PROVIDERS[0].name, 'configured');
-    assert.strictEqual(global.DEFAULT_TILE_PROVIDERS[1].name, 'carto');
-    assert.strictEqual(global.DEFAULT_TILE_PROVIDERS[2].name, 'osm');
-  });
-
-  test('CARTO provider has dark variant', () => {
-    const carto = global.DEFAULT_TILE_PROVIDERS[1];
-    assert.ok(carto.darkUrl);
-    assert.ok(carto.darkUrl.includes('dark_all'));
-    assert.ok(carto.darkAttribution);
-  });
-
-  test('OSM provider has no dark variant', () => {
-    const osm = global.DEFAULT_TILE_PROVIDERS[2];
-    assert.strictEqual(osm.darkUrl, null);
-    assert.strictEqual(osm.darkAttribution, null);
+  test('DEFAULT_TILE_PROVIDER is OpenStreetMap', () => {
+    assert.ok(global.DEFAULT_TILE_PROVIDER);
+    assert.strictEqual(global.DEFAULT_TILE_PROVIDER.name, 'osm');
+    assert.strictEqual(global.DEFAULT_TILE_PROVIDER.url, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+    assert.ok(global.DEFAULT_TILE_PROVIDER.attribution.includes('OpenStreetMap'));
   });
 
   test('TileChain constructor sets defaults', () => {
     const map = L.map('map');
     const chain = new global.TileChain(map);
     
-    assert.strictEqual(chain.currentProviderIndex, 0);
     assert.strictEqual(chain.errorCount, 0);
     assert.strictEqual(chain.loadCount, 0);
     assert.strictEqual(chain.isDestroyed, false);
-    assert.ok(chain.options.providers.length >= 3);
+    assert.ok(chain.options.provider);
+    assert.strictEqual(chain.options.provider.name, 'osm');
   });
 
   test('TileChain init creates tile layer', async () => {
@@ -167,94 +154,55 @@ describe('TileChain', () => {
     await chain.init();
     
     assert.ok(chain.tileLayer);
-    assert.strictEqual(chain.currentProviderIndex, 0);
   });
 
-  test('TileChain switches provider on repeated errors', async () => {
+  test('TileChain does not auto-switch providers on errors', async () => {
     const map = L.map('map');
+    let errorCallback = null;
     const chain = new global.TileChain(map, {
-      providers: [
-        { name: 'test1', url: 'https://test1/{z}/{x}/{y}.png', attribution: 'Test1' },
-        { name: 'test2', url: 'https://test2/{z}/{x}/{y}.png', attribution: 'Test2' },
-        { name: 'test3', url: 'https://test3/{z}/{x}/{y}.png', attribution: 'Test3' }
-      ]
+      provider: { name: 'test', url: 'https://test1/{z}/{x}/{y}.png', attribution: 'Test1' },
+      onError: (err) => { errorCallback = err; }
     });
     
     // Simulate tile errors without any loads
     chain.errorCount = 6;
     chain.loadCount = 0;
-    chain._tryNextProvider();
     
-    assert.strictEqual(chain.currentProviderIndex, 1);
-    assert.strictEqual(chain.options.providers[1].name, 'test2');
+    // Wait for error timer to fire
+    await new Promise(resolve => setTimeout(resolve, 11000));
+    
+    // Should have called onError (not switched to another provider)
+    assert.ok(errorCallback);
+    assert.ok(errorCallback.message.includes('Failed to load map tiles'));
   });
 
-  test('TileChain does not switch if tiles are loading', async () => {
+  test('TileChain persists working state after successful load', async () => {
     const map = L.map('map');
     const chain = new global.TileChain(map, {
-      providers: [
-        { name: 'test1', url: 'https://test1/{z}/{x}/{y}.png', attribution: 'Test1' },
-        { name: 'test2', url: 'https://test2/{z}/{x}/{y}.png', attribution: 'Test2' }
-      ]
+      provider: { name: 'test', url: 'https://test1/{z}/{x}/{y}.png', attribution: 'Test1' }
     });
     
-    // _tryNextProvider always switches (the loadCount check is in the timer callback)
-    chain._tryNextProvider();
+    // Simulate a successful tile load
+    chain.loadCount = 1;
+    chain.errorCount = 0;
     
-    // Should switch because _tryNextProvider doesn't check loadCount
-    assert.strictEqual(chain.currentProviderIndex, 1);
+    // Fire tileload event
+    chain.tileLayer._handlers.tileload();
+    
+    assert.strictEqual(chain.loadCount, 1);
+    assert.strictEqual(chain.errorCount, 0);
   });
 
-  test('TileChain persists working provider to sessionStorage', () => {
-    const map = L.map('map');
-    const chain = new global.TileChain(map);
-    
-    chain._persistProvider(1);
-    
-    const stored = sessionStorage.getItem('kemist-tile-provider');
-    assert.strictEqual(stored, '1');
-  });
-
-  test('TileChain loads persisted provider on init', () => {
-    sessionStorage.setItem('kemist-tile-provider', '1');
-    
-    const map = L.map('map');
-    const chain = new global.TileChain(map);
-    
-    assert.strictEqual(chain.currentProviderIndex, 1);
-    assert.strictEqual(chain.lastWorkingProvider, 1);
-  });
-
-  test('TileChain handles all providers failing', () => {
-    const map = L.map('map');
-    let allFailedCalled = false;
-    
-    const chain = new global.TileChain(map, {
-      providers: [
-        { name: 'test1', url: 'https://test1/{z}/{x}/{y}.png', attribution: 'Test1' }
-      ],
-      onAllFailed: () => { allFailedCalled = true; }
-    });
-    
-    chain.currentProviderIndex = 0;
-    chain._tryNextProvider(); // Should try to go to index 1, but there's only 1 provider
-    
-    assert.strictEqual(allFailedCalled, true);
-  });
-
-  test('TileChain retry resets to first provider', () => {
+  test('TileChain retry resets and reloads', () => {
     const map = L.map('map');
     const chain = new global.TileChain(map, {
-      providers: [
-        { name: 'test1', url: 'https://test1/{z}/{x}/{y}.png', attribution: 'Test1' },
-        { name: 'test2', url: 'https://test2/{z}/{x}/{y}.png', attribution: 'Test2' }
-      ]
+      provider: { name: 'test', url: 'https://test1/{z}/{x}/{y}.png', attribution: 'Test1' }
     });
     
-    chain.currentProviderIndex = 1;
+    chain.errorCount = 5;
     chain.retry();
     
-    assert.strictEqual(chain.currentProviderIndex, 0);
+    assert.strictEqual(chain.errorCount, 0);
   });
 
   test('TileChain destroy cleans up', () => {

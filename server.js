@@ -18,25 +18,13 @@ function tileImgSrc() {
   } catch { return null; }
 }
 
-/** CSP img-src entries for all fallback tile providers. */
+/** CSP img-src entries for fallback tile providers. */
 function tileFallbackImgSrc() {
-  const sources = [
-    'https://*.basemaps.cartocdn.com',
+  // Only OpenStreetMap as fallback
+  return [
     'https://tile.openstreetmap.org',
     'https://*.tile.openstreetmap.org'
   ];
-  
-  // Add configured provider if it's different
-  try {
-    const t = tileConfig().url;
-    const u = new URL(t.replace('{s}', 'a').replace(/\{[a-z]\}/g, '0'));
-    const configured = t.includes('{s}') ? `${u.protocol}//*.${u.hostname.replace(/^a\./, '')}` : u.origin;
-    if (!sources.includes(configured)) {
-      sources.push(configured);
-    }
-  } catch {}
-  
-  return sources;
 }
 
 /** CSP img-src entry for Supabase storage bucket. */
