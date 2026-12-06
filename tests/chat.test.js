@@ -477,6 +477,7 @@ test('ChatView mounts in the app view when opened by the router', () => {
       const element = window.document.createElement(tag);
       for (const [key, value] of Object.entries(attrs || {})) {
         if (key === 'class') element.className = value;
+        else if (key === 'html') element.innerHTML = value;
         else if (key.startsWith('on') && typeof value === 'function') element.addEventListener(key.slice(2), value);
         else if (value !== null && value !== undefined && value !== false) element.setAttribute(key, value === true ? '' : value);
       }
@@ -498,5 +499,54 @@ test('ChatView mounts in the app view when opened by the router', () => {
   assert.equal(window.document.querySelector('#view .ai-textarea')?.getAttribute('maxlength'), '500');
   assert.equal(window.document.querySelector('#view .ai-empty-history')?.textContent, 'Your conversations will appear here.');
   assert.equal(window.document.querySelector('#view .ai-clear-all-btn'), null);
+
+  const chatId = 'markdown-render-test';
+  window.localStorage.setItem('kemist.chats', JSON.stringify([{
+    id: chatId,
+    title: 'Markdown test',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    messages: [
+      { role: 'user', content: '**Can you check this?**', sources: [] },
+      {
+        role: 'assistant',
+        content: [
+          '## Registration record',
+          '',
+          '1. **Listed status** [S1]',
+          '2. Follow the [official record](https://example.test/nafdac).',
+          '',
+          '| Field | Value |',
+          '| --- | --- |',
+          '| NRN | A4-7559 |',
+          '',
+          '```js',
+          'const escaped = "<safe>";',
+          '```',
+          '',
+          'Unsafe HTML stays text: <img src=x onerror=alert(1)>',
+          '[unsafe](javascript:alert(1))',
+        ].join('\n'),
+        sources: [{ id: 'S1', kind: 'drug', title: 'Registration record', link: '#/drug/1' }],
+      },
+    ],
+  }]));
+  window.Kemist.views.ai(new URLSearchParams(`chat=${chatId}`));
+  const userBubble = window.document.querySelector('.ai-message.user .ai-message-text');
+  assert.equal(userBubble?.innerHTML, '<p><strong>Can you check this?</strong></p>');
+  assert.equal(userBubble?.textContent.includes('[object Object]'), false);
+  assert.equal(userBubble?.textContent.includes('0'), false);
+
+  const assistantMessage = window.document.querySelector('.ai-message.assistant .ai-message-text');
+  assert.ok(assistantMessage?.querySelector('h2'));
+  assert.ok(assistantMessage?.querySelector('ol > li strong'));
+  assert.ok(assistantMessage?.querySelector('table tbody td'));
+  assert.equal(assistantMessage?.querySelector('pre code')?.textContent, 'const escaped = "<safe>";');
+  assert.ok(assistantMessage?.querySelector('a[href="https://example.test/nafdac"]'));
+  assert.ok(assistantMessage?.querySelector('.cite-badge[data-source="S1"]'));
+  assert.equal(assistantMessage?.querySelector('img'), null);
+  assert.equal(assistantMessage?.querySelector('a[href^="javascript:"]'), null);
+  assert.ok(!assistantMessage?.textContent.includes('[object Object]'));
+  assert.ok(!assistantMessage?.textContent.trim().endsWith('0'));
   viewDom.window.close();
 });

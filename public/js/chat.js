@@ -45,7 +45,7 @@
 
   // ---------- Safe Markdown Renderer ----------
   // Allowed tags and attributes
-  const ALLOWED_TAGS = new Set(['p', 'br', 'strong', 'em', 'code', 'pre', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'blockquote', 'a', 'span', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td']);
+  const ALLOWED_TAGS = new Set(['p', 'br', 'strong', 'em', 'del', 'code', 'pre', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'blockquote', 'a', 'span', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td']);
   const ALLOWED_ATTRS = {
     a: ['href', 'title', 'target', 'rel'],
     span: ['class', 'data-source', 'tabindex', 'role', 'aria-label'],
@@ -70,6 +70,11 @@
           if (!allowed.includes(attr.name)) node.removeAttribute(attr.name);
         });
         if (tag === 'a') {
+          const href = node.getAttribute('href') || '';
+          if (!/^(https?:|mailto:)/i.test(href)) {
+            node.replaceWith(...node.childNodes);
+            return;
+          }
           node.setAttribute('target', '_blank');
           node.setAttribute('rel', 'noopener noreferrer');
         }
@@ -81,69 +86,125 @@
   }
 
   function renderMarkdown(text, sources = []) {
-    if (!text) return '';
+    const markdown = typeof text === 'string' ? text : text == null ? '' : JSON.stringify(text, null, 2);
+    if (!markdown) return '';
     const sourceMap = new Map(sources.map(s => [s.id, s]));
-    let html = escapeHtml(text)
-      // Code blocks
-      .replace(/```(\w+)?\n([\s\S]*?)```/g, '<pre><code class="language-$1">$2</code></pre>')
-      // Inline code
-      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-      // Bold
-      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-      // Italic
-      .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
-      // Headings
-      .replace(/^###\s+(.+)$/gm, '<h3>$1</h3>')
-      .replace(/^##\s+(.+)$/gm, '<h2>$1</h2>')
-      .replace(/^#\s+(.+)$/gm, '<h1>$1</h1>')
-      // Blockquotes
-      .replace(/^>\s+(.+)$/gm, '<blockquote>$1</blockquote>')
-      // Horizontal rule
-      .replace(/^---$/gm, '<hr>')
-      // Unordered lists
-      .replace(/^\s*-\s+(.+)$/gm, '<li>$1</li>')
-      // Ordered lists
-      .replace(/^\s*\d+\.\s+(.+)$/gm, '<li>$1</li>')
-      // Wrap consecutive li in ul/ol
-      .replace(/(<li>.*<\/li>)/s, (m) => {
-        const lines = m.split('\n');
-        let inList = false;
-        let result = '';
-        for (const line of lines) {
-          if (line.startsWith('<li>') && !inList) {
-            result += '<ul>' + line;
-            inList = true;
-          } else if (line.startsWith('<li>') && inList) {
-            result += line;
-          } else if (!line.startsWith('<li>') && inList) {
-            result += '</ul>' + line;
-            inList = false;
-          } else {
-            result += line;
-          }
-        }
-        if (inList) result += '</ul>';
-        return result;
-      })
-      // Paragraphs (double newline)
-      .replace(/\n{2,}/g, '</p><p>')
-      // Single newlines
-      .replace(/\n/g, '<br>')
-      // Wrap in paragraphs
-      .replace(/^(.+)$/gm, '<p>$1</p>')
-      // Clean empty paragraphs
-      .replace(/<p><\/p>/g, '')
-      // Fix block elements in paragraphs
-      .replace(/<p>(<(h[1-3]|pre|ul|ol|blockquote|table|hr)[^>]*>)/g, '$1')
-      .replace(/(<\/(h[1-3]|pre|ul|ol|blockquote|table|hr)>)<\/p>/g, '$1')
-      // Citations [S1] -> badges
-      .replace(/\[(S\d+)\]/g, (m, id) => {
-        const src = sourceMap.get(id);
-        if (!src) return m;
-        return `<span class="cite-badge" data-source="${escapeHtml(id)}" tabindex="0" role="button" aria-label="Source: ${escapeHtml(src.title)}">${id.slice(1)}</span>`;
-      });
+    const hold = [];
+    const placeholder = (html) => {
+      const id = hold.push(html) - 1;
+      return `\u0000${id}\u0000`;
+    };
 
-    return sanitizeHtml(html);
+    function renderInline(value) {
+      let html = escapeHtml(value);
+      html = html.replace(/`([^`\n]+)`/g, (_match, code) => placeholder(`<code>${code}</code>`));
+      html = html.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+["']([^"']*)["'])?\)/g, (_match, label, href, title = '') => {
+        if (!/^(https?:\/\/|mailto:)/i.test(href)) return label;
+        const titleAttr = title ? ` title="${title}"` : '';
+        return placeholder(`<a href="${href}"${titleAttr} target="_blank" rel="noopener noreferrer">${label}</a>`);
+      });
+      html = html
+        .replace(/\*\*(.+?)\*\*|__(.+?)__/g, (_match, a, b) => `<strong>${a || b}</strong>`)
+        .replace(/~~(.+?)~~/g, '<del>$1</del>')
+        .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)|(?<!_)_([^_\n]+)_(?!_)/g, (_match, a, b) => `<em>${a || b}</em>`)
+        .replace(/\[(S\d+)\]/g, (match, id) => {
+          const source = sourceMap.get(id);
+          if (!source) return match;
+          return `<span class="cite-badge" data-source="${escapeHtml(id)}" tabindex="0" role="button" aria-label="Source: ${escapeHtml(source.title)}">${id.slice(1)}</span>`;
+        });
+      return html.replace(/\u0000(\d+)\u0000/g, (_match, id) => hold[Number(id)]);
+    }
+
+    const isListItem = (line) => /^\s{0,3}(?:[-+*]|\d+[.)])\s+/.test(line);
+    const isTableSeparator = (line) => /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+    const isTable = (lines, index) => lines[index]?.includes('|') && isTableSeparator(lines[index + 1] || '');
+    const isBlockStart = (lines, index) => {
+      const line = lines[index] || '';
+      return /^\s{0,3}```/.test(line) || /^\s{0,3}#{1,6}\s/.test(line) ||
+        /^\s{0,3}(?:-{3,}|_{3,}|\*{3,})\s*$/.test(line) || /^\s{0,3}>/.test(line) ||
+        isListItem(line) || isTable(lines, index);
+    };
+    const tableCells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+
+    function renderBlocks(blockLines) {
+      const blocks = [];
+      let index = 0;
+      while (index < blockLines.length) {
+        const line = blockLines[index];
+        if (!line.trim()) {
+          index++;
+          continue;
+        }
+
+        const fence = line.match(/^\s{0,3}```([a-zA-Z0-9_+-]*)\s*$/);
+        if (fence) {
+          const code = [];
+          index++;
+          while (index < blockLines.length && !/^\s{0,3}```\s*$/.test(blockLines[index])) code.push(blockLines[index++]);
+          if (index < blockLines.length) index++;
+          const language = fence[1] ? ` class="language-${escapeHtml(fence[1])}"` : '';
+          blocks.push(`<pre><code${language}>${escapeHtml(code.join('\n'))}</code></pre>`);
+          continue;
+        }
+
+        const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+        if (heading) {
+          const level = Math.min(heading[1].length, 3);
+          blocks.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+          index++;
+          continue;
+        }
+
+        if (/^\s{0,3}(?:-{3,}|_{3,}|\*{3,})\s*$/.test(line)) {
+          blocks.push('<hr>');
+          index++;
+          continue;
+        }
+
+        if (/^\s{0,3}>/.test(line)) {
+          const quote = [];
+          while (index < blockLines.length && /^\s{0,3}>/.test(blockLines[index])) {
+            quote.push(blockLines[index++].replace(/^\s{0,3}>\s?/, ''));
+          }
+          blocks.push(`<blockquote>${renderBlocks(quote)}</blockquote>`);
+          continue;
+        }
+
+        if (isListItem(line)) {
+          const ordered = /^\s{0,3}\d+[.)]\s+/.test(line);
+          const tag = ordered ? 'ol' : 'ul';
+          const items = [];
+          while (index < blockLines.length && isListItem(blockLines[index]) && /^\s{0,3}\d+[.)]\s+/.test(blockLines[index]) === ordered) {
+            items.push(blockLines[index++].replace(/^\s{0,3}(?:[-+*]|\d+[.)])\s+/, ''));
+          }
+          blocks.push(`<${tag}>${items.map((item) => `<li>${renderInline(item)}</li>`).join('')}</${tag}>`);
+          continue;
+        }
+
+        if (isTable(blockLines, index)) {
+          const headers = tableCells(blockLines[index]);
+          index += 2;
+          const rows = [];
+          while (index < blockLines.length && blockLines[index].includes('|') && blockLines[index].trim()) {
+            rows.push(tableCells(blockLines[index++]));
+          }
+          const head = `<thead><tr>${headers.map((cell) => `<th>${renderInline(cell)}</th>`).join('')}</tr></thead>`;
+          const body = `<tbody>${rows.map((row) => `<tr>${headers.map((_cell, i) => `<td>${renderInline(row[i] || '')}</td>`).join('')}</tr>`).join('')}</tbody>`;
+          blocks.push(`<table>${head}${body}</table>`);
+          continue;
+        }
+
+        const paragraph = [line.trim()];
+        index++;
+        while (index < blockLines.length && blockLines[index].trim() && !isBlockStart(blockLines, index)) {
+          paragraph.push(blockLines[index++].trim());
+        }
+        blocks.push(`<p>${renderInline(paragraph.join(' '))}</p>`);
+      }
+      return blocks.join('');
+    }
+
+    return sanitizeHtml(renderBlocks(markdown.replace(/\r\n?/g, '\n').split('\n')));
   }
 
   // ---------- SSE Parser (extracted from streamChat) ----------
@@ -383,8 +444,8 @@
       return h('div', { class: `ai-message ${isUser ? 'user' : 'assistant'}${isError ? ' error' : ''}`, 'data-index': index }, [
         h('div', { class: 'ai-message-avatar' }, isUser ? icon('user') : icon('ai')),
         h('div', { class: 'ai-message-content' }, [
-          h('div', { class: 'ai-message-text' }, { html: renderMarkdown(msg.content, msg.sources) }),
-          msg.sources?.length && this.buildSources(msg.sources),
+          h('div', { class: 'ai-message-text', html: renderMarkdown(msg.content, msg.sources) }),
+          msg.sources?.length ? this.buildSources(msg.sources) : null,
           isError && h('div', { class: 'ai-error-state' }, [
             h('button', { onclick: () => this.regenerateMessage(index) }, 'Try again'),
           ]),

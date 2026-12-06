@@ -4,7 +4,7 @@
   // ---------- tiny helpers ----------
   const $ = (sel, root = document) => root.querySelector(sel);
 
-  /** h('div', {class:'x', onclick: fn}, 'text', childNode) : builds DOM without innerHTML (safe against XSS) */
+  /** h('div', {class:'x', onclick: fn}, 'text', childNode) : builds DOM; html is reserved for sanitized markup. */
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {

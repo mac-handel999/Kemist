@@ -1023,12 +1023,13 @@ dialog::backdrop { background: rgba(15, 43, 37, .55); }
 .ai-message-text pre { 
   background: var(--ink); color: var(--paper); border-radius: 12px; padding: 16px; overflow-x: auto; margin: 12px 0; 
 }
-.ai-message-text pre code { font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 0.875rem; line-height: 1.6; }
+.ai-message-text pre code { padding: 0; background: transparent; color: inherit; border-radius: 0; font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 0.875rem; line-height: 1.6; }
 .ai-message-text code { 
   font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 0.9em; padding: 2px 8px; 
   border-radius: 6px; background: var(--green-tint); color: var(--green-deep);
 }
-.ai-message.user .ai-message-text code { background: rgba(255,255,255,0.2); color: #fff; }
+.ai-message.user .ai-message-text code { background: var(--green-tint); color: var(--green-deep); }
+.ai-message-text del { text-decoration: line-through; }
 .ai-message-text strong { font-weight: 700; }
 .ai-message-text em { font-style: italic; }
 .ai-message-text ul, .ai-message-text ol { padding-left: 24px; margin: 12px 0; }
