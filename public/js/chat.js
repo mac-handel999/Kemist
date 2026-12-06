@@ -616,7 +616,7 @@
         const res = await fetch('/api/chat/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message, history: this.currentChat.messages.slice(-4) }),
+          body: JSON.stringify({ message, history: this.currentChat.messages.slice(0, -1).slice(-4) }),
           signal: this.abortController.signal,
         });
         if (!res.ok) {
@@ -651,6 +651,10 @@
                 assistantContent += parsed.content;
                 if (!messageEl) messageEl = this.addAssistantMessage('', [], 'streaming');
                 this.updateStreamingMessage(messageEl, assistantContent);
+              } else if (parsed.type === 'replace') {
+                assistantContent = parsed.content;
+                if (!messageEl) messageEl = this.addAssistantMessage('', [], 'streaming');
+                this.updateStreamingMessage(messageEl, assistantContent);
               } else if (parsed.type === 'done') {
                 sources = parsed.sources || [];
               } else if (['emergency', 'greeting', 'no-data'].includes(parsed.type)) {
@@ -680,7 +684,7 @@
       } catch (e) {
         if (e.name !== 'AbortError') {
           console.error('Stream error:', e);
-          this.addAssistantMessage('Something went wrong. Please try again.', [], 'error');
+          this.addAssistantMessage(e.message || 'Something went wrong. Please try again.', [], 'error');
         }
       } finally {
         this.isStreaming = false;

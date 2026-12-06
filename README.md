@@ -8,7 +8,7 @@ Kemist is a Nigerian medicine-information and nearby-facility discovery Progress
 
 Built with plain HTML, CSS, JavaScript, Node.js, Express, and Supabase PostgreSQL.
 
-AI-powered features are planned for future development.
+The AI Assistant uses Groq with retrieval from Kemist's medicine and safety data.
 
 ## ✨ Features
 
@@ -18,7 +18,7 @@ AI-powered features are planned for future development.
 - **Nearby Healthcare Facilities:** Discover pharmacies, hospitals, clinics, and laboratories near your location.
 - **Interactive Map:** Explore nearby facilities using Leaflet and OpenStreetMap with multi-provider tile fallback.
 - **Community Reports:** Submit medicine-related concerns through a rate-limited reporting endpoint.
-- **AI Assistant:** Chat with the Kemist Assistant for medicine registration checks, safety alerts, drug information, and pharmacy locations (powered by Groq).
+- **AI Assistant:** Chat with the Kemist Assistant for source-backed medicine registration checks, safety alerts, and drug information (powered by Groq).
 - **Clinical Library:** Browse ingredients with US FDA label information, Nigerian product links, and deep-linking support.
 - **Progressive Web App:** Installable application with basic offline app-shell caching.
 - **Demo Mode:** Explore the application using sample medicine records without configuring Supabase.
@@ -145,6 +145,8 @@ GROQ_API_KEY=your_groq_api_key
 ```
 
 Get a key from [Groq Console](https://console.groq.com/keys). The default model is `openai/gpt-oss-120b` (Llama 3.3 70B was retired in Aug 2026).
+
+Keep `GROQ_API_KEY` in the server's `.env` file or Vercel Environment Variables; never put the key in frontend code or commit it. The assistant retrieves NAFDAC registrations, clinical labels, safety alerts, and news headlines from the configured app database before asking Groq to answer. Answers must cite retrieved records; if the database has no matching evidence, the assistant abstains rather than answering from model knowledge. Nearby-facility searches use the Nearby page because chat does not receive a user's location.
 
 Find Supabase credentials under:
 
@@ -645,7 +647,7 @@ Features:
 - **Medicine registration checks** — Verify NAFDAC registration numbers
 - **Safety alerts** — NAFDAC warnings about fake/substandard medicines
 - **Drug information** — US FDA label info (indications, warnings, side effects, interactions)
-- **Pharmacy locations** — Find nearby pharmacies and health facilities
+- **Nearby facilities** — Search from the Nearby page; chat does not receive location data
 - **Streaming responses** — Real-time token streaming with blinking caret
 - **Source citations** — Clickable [S1], [S2] badges linking to sources
 - **Emergency detection** — Auto-detects urgent symptoms, shows 112 emergency banner
