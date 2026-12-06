@@ -83,6 +83,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
     if (/sw\.js$|manifest\.json$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
   },
 }));
+app.get('/', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 app.get('*', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'app', 'index.html')));
 
 // eslint-disable-next-line no-unused-vars

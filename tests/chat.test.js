@@ -463,3 +463,40 @@ test('SSE Parser - parses emergency/greeting/no-data types', () => {
   assert.strictEqual(events[0].type, 'emergency');
   assert.strictEqual(events[0].content, 'Call 112');
 });
+
+test('ChatView mounts in the app view when opened by the router', () => {
+  const viewDom = new JSDOM('<!doctype html><main id="view"></main>', {
+    url: 'http://localhost/app/#/ai',
+    runScripts: 'outside-only',
+  });
+  const { window } = viewDom;
+  window.Kemist = {
+    viewEl: () => window.document.getElementById('view'),
+    icon: () => window.document.createElement('span'),
+    h(tag, attrs, ...children) {
+      const element = window.document.createElement(tag);
+      for (const [key, value] of Object.entries(attrs || {})) {
+        if (key === 'class') element.className = value;
+        else if (key.startsWith('on') && typeof value === 'function') element.addEventListener(key.slice(2), value);
+        else if (value !== null && value !== undefined && value !== false) element.setAttribute(key, value === true ? '' : value);
+      }
+      for (const child of children.flat(Infinity)) {
+        if (child === null || child === undefined || child === false) continue;
+        element.append(child.nodeType ? child : window.document.createTextNode(String(child)));
+      }
+      return element;
+    },
+  };
+  window.eval(require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'js', 'chat.js'), 'utf8'));
+
+  assert.strictEqual(window.document.querySelector('#view').childElementCount, 0);
+  window.Kemist.views.ai(new URLSearchParams());
+  assert.ok(window.document.querySelector('#view .ai-page'));
+  const composer = window.document.querySelector('#view .ai-composer-box');
+  assert.ok(composer?.contains(window.document.querySelector('#view .ai-textarea')));
+  assert.ok(composer?.contains(window.document.querySelector('#view .ai-send-btn')));
+  assert.equal(window.document.querySelector('#view .ai-textarea')?.getAttribute('maxlength'), '500');
+  assert.equal(window.document.querySelector('#view .ai-empty-history')?.textContent, 'Your conversations will appear here.');
+  assert.equal(window.document.querySelector('#view .ai-clear-all-btn'), null);
+  viewDom.window.close();
+});

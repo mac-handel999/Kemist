@@ -134,6 +134,9 @@ const ICON = {
   async function route() {
     const { parts, params } = parseHash();
     const name = parts[0] || 'home';
+    view.classList.toggle('library-view', name === 'library');
+    view.classList.toggle('ai-view', name === 'ai');
+    view.parentElement.classList.toggle('ai-content', name === 'ai');
     document.querySelectorAll('.nav a, .mobile-nav a').forEach((a) => {
       const active = a.dataset.route === (name === 'drug' ? 'check' : name);
       if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -1012,12 +1015,13 @@ h('p', null, 'This feature complies with the Nigeria Data Protection Act. Locati
       ];
       return h('nav', { class: 'section-nav', role: 'navigation', 'aria-label': 'Label sections' },
         h('div', { class: 'section-nav-inner' },
-          sections.map(s => h('a', {
-            href: `#section-${s.id}`,
-            class: 'section-nav-link',
-            'data-section': s.id,
-            onclick: (e) => { e.preventDefault(); scrollToSection(s.id); }
-          }, h('span', { class: 'section-icon', 'aria-hidden': 'true' }, s.icon), s.label)),
+          h('div', { class: 'section-nav-links' },
+            sections.map(s => h('a', {
+              href: `#section-${s.id}`,
+              class: 'section-nav-link',
+              'data-section': s.id,
+              onclick: (e) => { e.preventDefault(); scrollToSection(s.id); }
+            }, h('span', { class: 'section-icon', 'aria-hidden': 'true' }, s.icon), s.label))),
           h('div', { class: 'section-nav-actions' },
             h('button', { type: 'button', class: 'btn ghost small', onclick: () => toggleAllSections(true) }, 'Expand all'),
             h('button', { type: 'button', class: 'btn ghost small', onclick: () => toggleAllSections(false) }, 'Collapse all')
@@ -1088,7 +1092,7 @@ h('p', null, 'This feature complies with the Nigeria Data Protection Act. Locati
       const label = labels[0];
       if (!label) return renderDetailError('No label data available', () => loadIngredientDetail(selectedIngredient));
 
-      return h('main', { class: 'library-detail', role: 'main' },
+      return h('section', { class: 'library-detail' },
         renderDetailHeader(selectedIngredient, label),
         renderDisclaimer(),
         renderLabelSelector(),
