@@ -53,19 +53,32 @@ test('greetings and small talk are answered without retrieval or AI', async () =
   assert.strictEqual(out.mode, 'greeting');
   assert.strictEqual(retrieveCalled, false);
   assert.strictEqual(llmCalled, false);
-  assert.match(out.answer, /Kemist Assistant/i);
-  assert.match(out.answer, /medicine registration/i);
+  assert.match(out.answer, /KEMIST AI/);
+  assert.match(out.answer, /medicine-information web app/i);
+  assert.match(out.answer, /FABIAN CODES HQ/);
+  assert.match(out.answer, /was developed and is maintained by \*\*FABIAN CODES HQ\*\*/i);
+  assert.match(out.answer, /NAFDAC registration records/i);
   assert.match(out.answer, /safety alerts/i);
-  assert.match(out.answer, /drug information/i);
-  assert.match(out.answer, /pharmacy locations/i);
+  assert.match(out.answer, /medicine label information/i);
+  assert.match(out.answer, /nearby healthcare facilities/i);
 });
 
 test('greeting regex matches common greetings', () => {
   assert.ok(GREETING.test('hi'));
   assert.ok(GREETING.test('hello'));
   assert.ok(GREETING.test('hey'));
+  assert.ok(GREETING.test('good morning'));
+  assert.ok(GREETING.test('How are you doing today?'));
+  assert.ok(GREETING.test('nice to meet you'));
   assert.ok(GREETING.test('thanks'));
   assert.ok(GREETING.test('thank you'));
+  assert.ok(GREETING.test('Thanks so much 🙏'));
+  assert.ok(GREETING.test('thanks for your help'));
+  assert.ok(GREETING.test("you're the best"));
+  assert.ok(GREETING.test('👋'));
+  assert.ok(GREETING.test('👍'));
+  assert.ok(GREETING.test('who developed this app?'));
+  assert.ok(GREETING.test('what is Kemist AI?'));
   assert.ok(GREETING.test('help'));
   assert.ok(GREETING.test('what can you do'));
   assert.ok(GREETING.test('how does this work'));
@@ -74,6 +87,7 @@ test('greeting regex matches common greetings', () => {
   assert.ok(GREETING.test('features'));
   assert.ok(!GREETING.test('what is tramadol'));
   assert.ok(!GREETING.test('is A4-7559 registered'));
+  assert.ok(!GREETING.test('Hi, is paracetamol registered?'));
 });
 
 test('the prompt keeps the rules, the context and only recent history', () => {

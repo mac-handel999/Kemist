@@ -110,7 +110,15 @@ test('accepts only model answers that cite retrieved source IDs', async () => {
 
 test('greeting directs nearby-facility queries to the location-aware page', async () => {
   const greeting = await assistant.handle({ message: 'hello' });
-  assert.match(greeting.answer, /pharmacy locations/i);
-  assert.match(greeting.answer, /Nearby page/);
-  assert.match(greeting.answer, /receive your location in chat/i);
+  assert.match(greeting.answer, /KEMIST AI/);
+  assert.match(greeting.answer, /Nigerian medicine-information web app/i);
+  assert.match(greeting.answer, /NAFDAC registration records/i);
+  assert.match(greeting.answer, /cite the records/i);
+  assert.match(greeting.answer, /location-based searches/i);
+  assert.match(greeting.answer, /FABIAN CODES HQ/);
+  assert.ok(assistant.GREETING.test('👋'));
+  assert.ok(assistant.GREETING.test('thank you so much 🙏'));
+  assert.ok(assistant.GREETING.test('who developed this app?'));
+  assert.ok(assistant.GREETING.test('what is Kemist AI?'));
+  assert.ok(!assistant.GREETING.test('hello, what is paracetamol used for?'));
 });

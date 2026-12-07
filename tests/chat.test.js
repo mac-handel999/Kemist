@@ -493,6 +493,9 @@ test('ChatView mounts in the app view when opened by the router', () => {
   assert.strictEqual(window.document.querySelector('#view').childElementCount, 0);
   window.Kemist.views.ai(new URLSearchParams());
   assert.ok(window.document.querySelector('#view .ai-page'));
+  assert.equal(window.document.querySelector('#view .ai-header h1')?.textContent, 'KEMIST AI');
+  assert.equal(window.document.querySelector('#view .ai-empty-state h2')?.textContent, "I'm KEMIST AI");
+  assert.equal(window.document.querySelector('#view .ai-attribution')?.textContent, 'Developed and maintained by FABIAN CODES HQ.');
   const composer = window.document.querySelector('#view .ai-composer-box');
   assert.ok(composer?.contains(window.document.querySelector('#view .ai-textarea')));
   assert.ok(composer?.contains(window.document.querySelector('#view .ai-send-btn')));

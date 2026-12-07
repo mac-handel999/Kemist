@@ -404,7 +404,7 @@
       return h('header', { class: 'ai-header' }, [
         h('button', { class: 'ai-menu-btn', onclick: () => this.toggleSidebar(true), 'aria-label': 'Open sidebar' }, icon('menu')),
         h('div', { class: 'ai-header-title' }, [
-          h('h1', {}, this.currentChat ? this.currentChat.title : 'Kemist Assistant'),
+          h('h1', {}, this.currentChat ? this.currentChat.title : 'KEMIST AI'),
         ]),
         h('span', { class: 'ai-badge' }, 'AI'),
         h('div', { class: 'ai-status' }, [
@@ -424,8 +424,9 @@
     buildEmptyState() {
       return h('div', { class: 'ai-empty-state' }, [
         h('div', { class: 'ai-empty-icon' }, icon('ai')),
-        h('h2', {}, 'Ask me anything about medicines'),
-        h('p', {}, 'I can check NAFDAC registrations, explain what medicines are used for, show safety alerts, and help you find nearby pharmacies.'),
+        h('h2', {}, "I'm KEMIST AI"),
+        h('p', {}, 'Kemist is a Nigerian medicine-information app for NAFDAC registration records, medicine safety alerts and medicine label information, and nearby healthcare facilities. I can help you find and explain information from available records, with source citations.'),
+        h('p', { class: 'ai-attribution' }, 'Developed and maintained by FABIAN CODES HQ.'),
         h('div', { class: 'ai-suggestions' }, SUGGESTIONS.map(s => h('button', { class: 'ai-suggestion-card', onclick: () => this.sendMessage(s.prompt) }, [
           h('div', { class: 'ai-suggestion-icon' }, icon('clinical')),
           h('span', { class: 'ai-suggestion-text' }, s.text),
