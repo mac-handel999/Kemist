@@ -9,6 +9,7 @@ const summary = document.querySelector('#summary');
 const pageLabel = document.querySelector('#pageLabel');
 const previous = document.querySelector('#previous');
 const next = document.querySelector('#next');
+const themeToggle = document.querySelector('#themeToggle');
 const limit = 25;
 let page = 1;
 let total = 0;
@@ -16,6 +17,18 @@ let statesLoaded = false;
 let requestController = null;
 let searchTimer = null;
 let source = 'hfr';
+
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeToggle.setAttribute('aria-label', theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+  themeToggle.setAttribute('aria-pressed', String(theme === 'dark'));
+}
+
+function initTheme() {
+  const savedTheme = localStorage.getItem('kemist-theme');
+  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  setTheme(savedTheme || systemTheme);
+}
 
 function escapeHtml(value) {
   const element = document.createElement('span');
@@ -90,6 +103,14 @@ function searchAsYouType() {
 }
 
 document.querySelector('#searchButton').addEventListener('click', searchNow);
+themeToggle.addEventListener('click', () => {
+  const nextTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  localStorage.setItem('kemist-theme', nextTheme);
+  setTheme(nextTheme);
+});
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (event) => {
+  if (!localStorage.getItem('kemist-theme')) setTheme(event.matches ? 'dark' : 'light');
+});
 queryInput.addEventListener('input', searchAsYouType);
 lgaInput.addEventListener('input', searchAsYouType);
 queryInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') searchNow(); });
@@ -107,4 +128,5 @@ for (const button of document.querySelectorAll('[data-source]')) {
 previous.addEventListener('click', () => { page--; loadRegistry(); });
 next.addEventListener('click', () => { page++; loadRegistry(); });
 
+initTheme();
 loadRegistry();

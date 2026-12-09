@@ -39,7 +39,6 @@ const ICON = {
     clinical: svg('<path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>'),
     nearby: svg('<path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'),
     registry: svg('<path d="M4 21V5a2 2 0 012-2h12a2 2 0 012 2v16"/><path d="M2 21h20M9 7h6M9 11h6M9 15h2"/><path d="M14 21v-3a2 2 0 00-4 0v3"/>'),
-    admin: svg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 14v-3M12 14V7M17 14v-5M6 17h12"/>'),
     ai: svg('<path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2z"/><path d="M12 6v6l4 2"/><path d="M9 14h6"/>'),
     report: svg('<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>'),
     external: svg('<path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/>'),
@@ -226,11 +225,6 @@ const ICON = {
               h('div', { class: 'action-icon' }, icon('report')),
               h('h3', null, 'Report Medicine'),
               h('p', null, 'Submit a counterfeit or substandard medicine report to NAFDAC')
-            ),
-            h('a', { class: 'action-card', href: '/admin/' },
-              h('div', { class: 'action-icon' }, icon('admin')),
-              h('h3', null, 'Admin Dashboard'),
-              h('p', null, 'Monitor database totals, facility coverage, and workflow status')
             )
           )
         ),
