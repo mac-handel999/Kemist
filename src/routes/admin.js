@@ -8,6 +8,7 @@ const express = require('express');
 const { requireAdmin } = require('../middleware/adminAuth');
 const store = require('../db');
 const { getUsage } = require('../db/external');
+const { getWorkflowRuns } = require('../lib/github-actions');
 
 const router = express.Router();
 
@@ -22,12 +23,11 @@ router.get('/overview', async (req, res) => {
   try {
     const stats = {};
     
-    // User count
     if (store.mode === 'supabase') {
-      const { count: userCount, error: userErr } = await store.client
-        .from('users')
-        .select('*', { count: 'exact', head: true });
-      if (!userErr) stats.totalUsers = userCount || 0;
+      const { data: medicineStats, error: medicineErr } = await store.client.rpc('admin_medicine_stats');
+      if (medicineErr) throw medicineErr;
+      const { data: facilityStats, error: facilityErr } = await store.client.rpc('admin_facility_stats');
+      if (facilityErr) throw facilityErr;
       
       // Page visits (last 30 days)
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -36,8 +36,6 @@ router.get('/overview', async (req, res) => {
         .select('*', { count: 'exact', head: true })
         .gte('created_at', thirtyDaysAgo)
         .eq('event', 'page_view');
-      if (!visitErr) stats.pageVisits30d = visitCount || 0;
-      
       // Today's visits
       const today = new Date();
       today.setHours(0, 0, 0, 0);
@@ -46,77 +44,69 @@ router.get('/overview', async (req, res) => {
         .select('*', { count: 'exact', head: true })
         .gte('created_at', today.toISOString())
         .eq('event', 'page_view');
-      if (!todayErr) stats.pageVisitsToday = todayVisits || 0;
+      if (visitErr) throw visitErr;
+      if (todayErr) throw todayErr;
+      stats.pageVisits30d = visitCount || 0;
+      stats.pageVisitsToday = todayVisits || 0;
+      stats.totalUsers = null;
+      stats.nafdacRecords = medicineStats.nafdac.total;
+      stats.openfdaRecords = medicineStats.clinical.usFdaLabels;
+      stats.facilities = facilityStats.total;
+      stats.facilitiesByType = facilityStats.byType;
+      stats.facilitiesByState = facilityStats.byState;
+      stats.facilitiesByLocation = facilityStats.byLocation;
       
-      // NAFDAC drug records
-      const { count: nafdacCount, error: nafdacErr } = await store.client
-        .from('drugs')
-        .select('*', { count: 'exact', head: true });
-      if (!nafdacErr) stats.nafdacRecords = nafdacCount || 0;
-      
-      // OpenFDA records (via clinical_ingredients or similar)
-      const { count: openfdaCount, error: openfdaErr } = await store.client
-        .from('clinical_ingredients')
-        .select('*', { count: 'exact', head: true });
-      if (!openfdaErr) stats.openfdaRecords = openfdaCount || 0;
-      
-      // DailyMed labels
-      const { count: dailymedCount, error: dmErr } = await store.client
-        .from('dailymed_labels')
-        .select('*', { count: 'exact', head: true });
-      if (!dmErr) stats.dailymedLabels = dailymedCount || 0;
-      
-      // Facilities
-      const { count: facilityCount, error: facErr } = await store.client
-        .from('facilities')
-        .select('*', { count: 'exact', head: true });
-      if (!facErr) stats.facilities = facilityCount || 0;
-      
-      // Medicine images
       const { count: imageCount, error: imgErr } = await store.client
         .from('drug_images')
         .select('*', { count: 'exact', head: true });
-      if (!imgErr) stats.medicineImages = imageCount || 0;
+      if (imgErr) throw imgErr;
+      stats.medicineImages = imageCount || 0;
       
       // Image candidates awaiting review
       const { count: candidateCount, error: candErr } = await store.client
         .from('image_candidates')
         .select('*', { count: 'exact', head: true })
         .eq('status', 'pending');
-      if (!candErr) stats.imageCandidatesPending = candidateCount || 0;
+      if (candErr) throw candErr;
+      stats.imageCandidatesPending = candidateCount || 0;
       
       // Coverage areas
       const { count: coverageTotal, error: covErr } = await store.client
         .from('coverage_areas')
         .select('*', { count: 'exact', head: true });
-      if (!covErr) stats.coverageAreasTotal = coverageTotal || 0;
+      if (covErr) throw covErr;
+      stats.coverageAreasTotal = coverageTotal || 0;
       
       const { count: coverageDone, error: covDoneErr } = await store.client
         .from('coverage_areas')
         .select('*', { count: 'exact', head: true })
         .eq('status', 'done');
-      if (!covDoneErr) stats.coverageAreasDone = coverageDone || 0;
+      if (covDoneErr) throw covDoneErr;
+      stats.coverageAreasDone = coverageDone || 0;
       
       const { count: coveragePending, error: covPendErr } = await store.client
         .from('coverage_areas')
         .select('*', { count: 'exact', head: true })
         .eq('status', 'pending');
-      if (!covPendErr) stats.coverageAreasPending = coveragePending || 0;
+      if (covPendErr) throw covPendErr;
+      stats.coverageAreasPending = coveragePending || 0;
       
       const { count: coverageFailed, error: covFailErr } = await store.client
         .from('coverage_areas')
         .select('*', { count: 'exact', head: true })
         .eq('status', 'failed');
-      if (!covFailErr) stats.coverageAreasFailed = coverageFailed || 0;
+      if (covFailErr) throw covFailErr;
+      stats.coverageAreasFailed = coverageFailed || 0;
     } else {
-      // In-memory mode - return mock data
-      stats.totalUsers = 0;
+      stats.totalUsers = null;
       stats.pageVisits30d = 0;
       stats.pageVisitsToday = 0;
       stats.nafdacRecords = 0;
       stats.openfdaRecords = 0;
-      stats.dailymedLabels = 0;
       stats.facilities = 0;
+      stats.facilitiesByType = [];
+      stats.facilitiesByState = [];
+      stats.facilitiesByLocation = [];
       stats.medicineImages = 0;
       stats.imageCandidatesPending = 0;
       stats.coverageAreasTotal = 0;
@@ -142,29 +132,29 @@ router.get('/overview', async (req, res) => {
 
 async function getJobStats() {
   if (store.mode !== 'supabase') return { successful: 0, failed: 0, running: 0, queued: 0 };
-  
-  try {
-    const db = store.client;
-    const now = new Date();
-    const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-    
-    const { data: runs, error } = await db
-      .from('job_runs')
-      .select('status, started_at, finished_at')
-      .gte('created_at', twentyFourHoursAgo)
-      .order('created_at', { ascending: false });
-    
-    if (error || !runs) return { successful: 0, failed: 0, running: 0, queued: 0 };
-    
-    const successful = runs.filter(r => r.status === 'success').length;
-    const failed = runs.filter(r => r.status === 'failed').length;
-    const running = runs.filter(r => r.status === 'running').length;
-    const queued = runs.filter(r => r.status === 'queued').length;
-    
-    return { successful, failed, running, queued, recentRuns: runs.slice(0, 10) };
-  } catch (e) {
-    return { successful: 0, failed: 0, running: 0, queued: 0 };
-  }
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { data: runs, error } = await store.client
+    .from('job_runs')
+    .select('id,job,status,started_at,finished_at,records_seen,records_saved,errors,error_message')
+    .gte('started_at', since)
+    .order('started_at', { ascending: false });
+  if (error) throw error;
+
+  const recentRuns = (runs || []).map((run) => ({
+    ...run,
+    job_type: run.job,
+    records_found: run.records_seen,
+    records_inserted: run.records_saved,
+    records_updated: 0,
+    records_skipped: 0,
+  }));
+  return {
+    successful: recentRuns.filter((run) => run.status === 'success').length,
+    failed: recentRuns.filter((run) => run.status === 'failed').length,
+    running: recentRuns.filter((run) => run.status === 'running').length,
+    queued: 0,
+    recentRuns: recentRuns.slice(0, 10),
+  };
 }
 
 async function getUsageStats() {
@@ -205,20 +195,43 @@ router.get('/jobs', async (req, res) => {
     let query = store.client
       .from('job_runs')
       .select('*', { count: 'exact' })
-      .order('created_at', { ascending: false })
+      .order('started_at', { ascending: false })
       .range(offset, offset + limit - 1);
     
     if (status) query = query.eq('status', status);
-    if (jobType) query = query.eq('job_type', jobType);
+    if (jobType) query = query.eq('job', jobType);
     
     const { data: runs, error, count } = await query;
     
     if (error) throw error;
     
-    res.json({ success: true, data: { runs: runs || [], total: count || 0, page, limit } });
+    const mappedRuns = (runs || []).map((run) => ({
+      ...run,
+      job_type: run.job,
+      source: 'Kemist job',
+      records_found: run.records_seen,
+      records_inserted: run.records_saved,
+      records_updated: 0,
+      records_skipped: 0,
+    }));
+    res.json({ success: true, data: { runs: mappedRuns, total: count || 0, page, limit } });
   } catch (e) {
     console.error('Admin jobs error:', e);
     res.status(500).json({ error: 'Failed to fetch jobs', details: e.message });
+  }
+});
+
+/**
+ * GET /api/admin/github/actions
+ * Recent GitHub Actions workflow runs and failed job steps.
+ */
+router.get('/github/actions', async (req, res) => {
+  try {
+    const data = await getWorkflowRuns();
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('Admin GitHub Actions error:', error);
+    res.status(502).json({ error: 'Failed to fetch GitHub Actions runs', details: error.message });
   }
 });
 
@@ -227,44 +240,7 @@ router.get('/jobs', async (req, res) => {
  * Retry a failed job
  */
 router.post('/jobs/:id/retry', async (req, res) => {
-  try {
-    if (store.mode !== 'supabase') {
-      return res.status(503).json({ error: 'Supabase required for job operations' });
-    }
-    
-    const { id } = req.params;
-    const db = store.client;
-    
-    // Get the job
-    const { data: job, error: getErr } = await db
-      .from('job_runs')
-      .select('*')
-      .eq('id', id)
-      .single();
-    
-    if (getErr || !job) {
-      return res.status(404).json({ error: 'Job not found' });
-    }
-    
-    if (job.status !== 'failed' && job.status !== 'cancelled') {
-      return res.status(400).json({ error: 'Only failed or cancelled jobs can be retried' });
-    }
-    
-    // Reset job to queued
-    const { data: updated, error: updErr } = await db
-      .from('job_runs')
-      .update({ status: 'queued', error_message: null, started_at: null, finished_at: null })
-      .eq('id', id)
-      .select()
-      .single();
-    
-    if (updErr) throw updErr;
-    
-    res.json({ success: true, data: updated, message: 'Job queued for retry' });
-  } catch (e) {
-    console.error('Admin job retry error:', e);
-    res.status(500).json({ error: 'Failed to retry job', details: e.message });
-  }
+  res.status(501).json({ error: 'Job retry is unavailable: this app has no background worker queue. Rerun the corresponding GitHub Actions workflow.' });
 });
 
 /**
@@ -356,74 +332,8 @@ router.get('/medicines/stats', async (req, res) => {
       return res.json({ success: true, data: {} });
     }
     
-    const db = store.client;
-    
-    // NAFDAC by status
-    const { data: nafdacStatus, error: nsErr } = await db
-      .from('drugs')
-      .select('status');
-    
-    // NAFDAC by manufacturer (top 20)
-    const { data: nafdacMfr, error: nmErr } = await db
-      .from('drugs')
-      .select('manufacturer');
-    
-    // Clinical ingredients by source
-    const { data: clinicalSources, error: csErr } = await db
-      .from('clinical_ingredients')
-      .select('source');
-    
-    // DailyMed labels with/without media
-    const { count: withMedia, error: wmErr } = await db
-      .from('dailymed_labels')
-      .select('*', { count: 'exact', head: true })
-      .not('media_json', 'is', null);
-    
-    const { count: totalLabels, error: tlErr } = await db
-      .from('dailymed_labels')
-      .select('*', { count: 'exact', head: true });
-    
-    // Image coverage
-    const { count: drugsWithImages, error: diErr } = await db
-      .from('drugs')
-      .select('*', { count: 'exact', head: true })
-      .not('primary_image_url', 'is', null);
-    
-    const { count: totalDrugs, error: tdErr } = await db
-      .from('drugs')
-      .select('*', { count: 'exact', head: true });
-    
-    // Last sync times from job_runs
-    const { data: lastSyncs, error: lsErr } = await db
-      .from('job_runs')
-      .select('job_type, finished_at, records_inserted, records_updated')
-      .in('job_type', ['sync-drugs', 'import-clinical', 'sync-dailymed'])
-      .eq('status', 'success')
-      .order('finished_at', { ascending: false })
-      .limit(10);
-    
-    const stats = {
-      nafdac: {
-        total: nafdacStatus?.length || 0,
-        byStatus: aggregateCounts(nafdacStatus, 'status'),
-        byManufacturer: aggregateCounts(nafdacMfr, 'manufacturer').slice(0, 20),
-      },
-      clinical: {
-        totalIngredients: clinicalSources?.length || 0,
-        bySource: aggregateCounts(clinicalSources, 'source'),
-      },
-      dailymed: {
-        totalLabels: totalLabels || 0,
-        withMedia: withMedia || 0,
-        withoutMedia: (totalLabels || 0) - (withMedia || 0),
-      },
-      images: {
-        totalDrugs: totalDrugs || 0,
-        withImages: drugsWithImages || 0,
-        coveragePercent: totalDrugs ? Math.round((drugsWithImages || 0) / totalDrugs * 100) : 0,
-      },
-      lastSyncs: lastSyncs || [],
-    };
+    const { data: stats, error } = await store.client.rpc('admin_medicine_stats');
+    if (error) throw error;
     
     res.json({ success: true, data: stats });
   } catch (e) {
@@ -451,7 +361,13 @@ function aggregateCounts(arr, field) {
 router.get('/coverage', async (req, res) => {
   try {
     if (store.mode !== 'supabase') {
-      return res.json({ success: true, data: { byState: [], byStatus: [], recent: [] } });
+      return res.json({
+        success: true,
+        data: {
+          byState: [], byStatus: [], bySource: [], facilitiesByType: [],
+          facilitiesByState: [], facilitiesByLocation: [], facilitiesTotal: 0, areas: [],
+        },
+      });
     }
     
     const db = store.client;
@@ -459,15 +375,12 @@ router.get('/coverage', async (req, res) => {
     // Areas by state (extract from name or key)
     const { data: areas, error: aErr } = await db
       .from('coverage_areas')
-      .select('key, name, lat, lng, r, status, places_found, last_run, updated_at');
-    
-    // Facilities by source
-    const { data: facilities, error: fErr } = await db
-      .from('facilities')
-      .select('source');
+      .select('key, name, lat, lng, r, status, places_found, last_run');
+    if (aErr) throw aErr;
+    const { data: facilityStats, error: facilityErr } = await db.rpc('admin_facility_stats');
+    if (facilityErr) throw facilityErr;
     
     const byStatus = aggregateCounts(areas, 'status');
-    const bySource = aggregateCounts(facilities, 'source');
     
     // Group by state (simple extraction from name)
     const stateMap = {};
@@ -485,7 +398,19 @@ router.get('/coverage', async (req, res) => {
       .map(([state, data]) => ({ state, ...data }))
       .sort((a, b) => b.total - a.total);
     
-    res.json({ success: true, data: { byState, byStatus, bySource, areas: areas || [] } });
+    res.json({
+      success: true,
+      data: {
+        byState,
+        byStatus,
+        bySource: facilityStats.byType.map((item) => ({ value: item.value, count: item.count })),
+        facilitiesByType: facilityStats.byType,
+        facilitiesByState: facilityStats.byState,
+        facilitiesByLocation: facilityStats.byLocation,
+        facilitiesTotal: facilityStats.total,
+        areas: areas || [],
+      },
+    });
   } catch (e) {
     console.error('Admin coverage error:', e);
     res.status(500).json({ error: 'Failed to fetch coverage', details: e.message });
@@ -513,45 +438,13 @@ function extractState(name) {
  * Manually trigger a job
  */
 router.post('/trigger/:jobType', async (req, res) => {
-  try {
-    const { jobType } = req.params;
-    const { params } = req.body || {};
-    
-    const allowedJobs = [
-      'sync-drugs', 'import-clinical', 'sync-dailymed', 'sync-news', 
-      'import-alerts', 'import-news', 'import-serpapi', 
-      'build-places', 'prefill-facilities', 'enrich-images'
-    ];
-    
-    if (!allowedJobs.includes(jobType)) {
-      return res.status(400).json({ error: 'Invalid job type' });
-    }
-    
-    // Create a job run record
-    if (store.mode === 'supabase') {
-      const { data: job, error } = await store.client
-        .from('job_runs')
-        .insert({
-          job_type: jobType,
-          source: 'manual',
-          status: 'queued',
-          details: params || {},
-        })
-        .select()
-        .single();
-      
-      if (error) throw error;
-      
-      // In a real system, this would enqueue to a worker queue
-      // For now, just return the job ID
-      res.json({ success: true, data: job, message: `Job ${jobType} queued. Worker will pick it up.` });
-    } else {
-      res.status(503).json({ error: 'Supabase required for job triggering' });
-    }
-  } catch (e) {
-    console.error('Admin trigger job error:', e);
-    res.status(500).json({ error: 'Failed to trigger job', details: e.message });
-  }
+  const allowedJobs = [
+    'sync-drugs', 'import-clinical', 'sync-dailymed', 'sync-news',
+    'import-alerts', 'import-news', 'import-serpapi',
+    'build-places', 'prefill-facilities', 'enrich-images',
+  ];
+  if (!allowedJobs.includes(req.params.jobType)) return res.status(400).json({ error: 'Invalid job type' });
+  res.status(503).json({ error: 'No server-side job queue is configured. Start runs from the GitHub Actions page.' });
 });
 
 /**

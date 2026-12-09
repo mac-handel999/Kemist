@@ -66,6 +66,7 @@ app.get('/api/health', (_req, res) => res.json({ status: 'ok', app: 'Kemist', da
 app.use('/api/meta', require('./src/routes/meta'));
 app.use('/api/drugs', require('./src/routes/drugs'));
 app.use('/api/facilities', require('./src/routes/facilities'));
+app.use('/api/registry', require('./src/routes/registry'));
 app.use('/api/reports', require('./src/routes/reports'));
 app.use('/api/clinical', require('./src/routes/clinical'));
 app.use('/api/alerts', require('./src/routes/alerts'));
@@ -83,6 +84,9 @@ app.use(express.static(path.join(__dirname, 'public'), {
     if (/sw\.js$|manifest\.json$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
   },
 }));
+app.get(['/facility-registry', '/facility-registry/'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'facility-registry', 'index.html'));
+});
 app.get('/', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 app.get('*', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'app', 'index.html')));
 

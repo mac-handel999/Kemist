@@ -59,6 +59,8 @@ function parseElements(elements) {
       emergency: tags.emergency === 'yes',
       lat, lng,
       source: 'OpenStreetMap',
+      city: tags['addr:city'] || null,
+      state: tags['addr:state'] || null,
     });
   }
   return out;

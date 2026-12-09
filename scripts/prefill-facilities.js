@@ -44,17 +44,18 @@ async function processArea(area, dry, maxBlocks = Infinity) {
     }
     await sleep(PAUSE_MS);
   }
-  return { total, skipped, failed };
+  return { total, skipped, failed, processedBlocks: n, complete: n >= blocks.length };
 }
 
 async function queueMode(dry, maxBlocks) {
   if (store.mode !== 'supabase') throw new Error('Supabase required for queue mode');
   const db = store.client;
+  const refreshBefore = new Date(Date.now() - TTL).toISOString();
   
   // Get pending areas sorted by population (r desc) and last_run
   const { data: areas, error } = await db.from('coverage_areas')
     .select('key,name,lat,lng,r,last_run,places_found')
-    .eq('status', 'pending')
+    .or(`status.eq.pending,status.eq.failed,status.eq.running,last_run.is.null,last_run.lt.${refreshBefore}`)
     .order('r', { ascending: false })
     .order('last_run', { ascending: true, nullsFirst: true });
   
@@ -70,28 +71,33 @@ async function queueMode(dry, maxBlocks) {
     const remaining = maxBlocks - blocksProcessed;
     console.log(`\n=== ${a.name} (r=${a.r}, key=${a.key}) ===`);
     
-    // Mark area as running
-    await db.from('coverage_areas').update({ status: 'running' }).eq('key', a.key);
+    if (!dry) {
+      const { error: updateError } = await db.from('coverage_areas').update({ status: 'running' }).eq('key', a.key);
+      if (updateError) throw new Error(`coverage_areas update: ${updateError.message}`);
+    }
     
     const areaObj = { name: a.name, lat: a.lat, lng: a.lng, r: a.r };
     const result = await processArea(areaObj, dry, remaining);
     
-    blocksProcessed += result.total > 0 || result.skipped > 0 || result.failed > 0 ? 1 : 0;
+    blocksProcessed += result.processedBlocks;
     grandTotal += result.total;
     grandSkipped += result.skipped;
     grandFailed += result.failed;
     
-    // Mark area as done
-    await db.from('coverage_areas').update({
-      status: 'done',
-      last_run: new Date().toISOString(),
-      places_found: result.total,
-    }).eq('key', a.key);
+    if (!dry) {
+      const status = result.failed ? 'failed' : result.complete ? 'done' : 'pending';
+      const { error: updateError } = await db.from('coverage_areas').update({
+        status,
+        last_run: new Date().toISOString(),
+        places_found: result.total,
+      }).eq('key', a.key);
+      if (updateError) throw new Error(`coverage_areas update: ${updateError.message}`);
+    }
     
     if (blocksProcessed >= maxBlocks) break;
   }
   
-  return { total: grandTotal, skipped: grandSkipped, failed: grandFailed };
+  return { total: grandTotal, skipped: grandSkipped, failed: grandFailed, processedBlocks: blocksProcessed };
 }
 
 async function main() {

@@ -102,6 +102,21 @@
         <!-- Cards will be injected here -->
       </div>
 
+      <div class="coverage-overview">
+        <div class="card">
+          <h3>Facilities by Type</h3>
+          <div class="table-container">
+            <table><thead><tr><th>Type</th><th>Facilities</th></tr></thead><tbody id="overviewFacilityTypes"></tbody></table>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Facilities by Location</h3>
+          <div class="table-container">
+            <table><thead><tr><th>City</th><th>State</th><th>Facilities</th></tr></thead><tbody id="overviewFacilityLocations"></tbody></table>
+          </div>
+        </div>
+      </div>
+
       <!-- Quick Charts Row -->
       <div class="charts-row" id="chartsRow">
         <div class="chart-card" data-aos="fade-up">
@@ -194,7 +209,6 @@
       <div class="med-tabs">
         <button class="tab-btn active" data-tab="nafdac">NAFDAC</button>
         <button class="tab-btn" data-tab="clinical">Clinical / OpenFDA</button>
-        <button class="tab-btn" data-tab="dailymed">DailyMed</button>
         <button class="tab-btn" data-tab="images">Images</button>
       </div>
 
@@ -230,12 +244,6 @@
         </div>
       </div>
 
-      <div class="tab-panel" id="tab-dailymed">
-        <div class="card">
-          <div class="stats-mini" id="dailymedStats"></div>
-        </div>
-      </div>
-
       <div class="tab-panel" id="tab-images">
         <div class="card">
           <div class="stats-mini" id="imageStats"></div>
@@ -255,9 +263,7 @@
             <option value="success">Success</option>
             <option value="failed">Failed</option>
             <option value="running">Running</option>
-            <option value="queued">Queued</option>
             <option value="partial">Partial</option>
-            <option value="cancelled">Cancelled</option>
           </select>
         </label>
         <label class="select-wrapper">
@@ -280,6 +286,21 @@
       </div>
 
       <div class="card">
+        <div class="card-header">
+          <h3>GitHub Actions Runs</h3>
+          <span id="githubActionsStatus" class="section-subtitle">Loading workflow status…</span>
+        </div>
+        <div class="table-container">
+          <table id="githubActionsTable">
+            <thead>
+              <tr><th>Workflow</th><th>Result</th><th>Trigger</th><th>Started</th><th>Failed job / step</th><th>Details</th></tr>
+            </thead>
+            <tbody><tr><td colspan="6" style="text-align:center;">Loading GitHub Actions…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
         <div class="table-container">
           <table id="jobsTable">
             <thead>
@@ -287,14 +308,12 @@
                 <th>Type</th>
                 <th>Source</th>
                 <th>Status</th>
-                <th>Found</th>
-                <th>Inserted</th>
-                <th>Updated</th>
-                <th>Skipped</th>
+                <th>Seen</th>
+                <th>Saved</th>
+                <th>Errors</th>
                 <th>Error</th>
                 <th>Started</th>
                 <th>Finished</th>
-                <th>Actions</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -332,10 +351,30 @@
       </div>
 
       <div class="card">
-        <h3>Facilities by Source</h3>
+        <h3>Facilities by Type</h3>
         <div class="table-container" style="max-height: 300px;">
           <table id="facilitySourceTable">
             <thead><tr><th>Source</th><th>Count</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Facilities by State</h3>
+        <div class="table-container" style="max-height: 360px;">
+          <table id="facilityStateTable">
+            <thead><tr><th>State</th><th>Facilities</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Facilities by City and State</h3>
+        <div class="table-container" style="max-height: 480px;">
+          <table id="facilityLocationTable">
+            <thead><tr><th>City</th><th>State</th><th>Facilities</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>

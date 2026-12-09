@@ -1,5 +1,8 @@
 name: Sync NAFDAC data & Clinical info & Facilities & News & Alerts
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
     inputs:
@@ -13,23 +16,36 @@ on:
         description: "Labels per ingredient for clinical sync (default 3)"
         required: false
       prefill_all:
-        description: "Prefill facilities for all cities (true/false, default false)"
+        description: "Process the nationwide city and town facility queue"
         required: false
+        default: false
+        type: boolean
       sync_news:
         description: "Sync news from SerpAPI (true/false, default false)"
         required: false
+        default: false
+        type: boolean
       sync_alerts:
         description: "Sync NAFDAC alerts (true/false, default false)"
         required: false
+        default: false
+        type: boolean
+      sync_hfr:
+        description: "Sync the official HFR registry (true/false, default false)"
+        required: false
+        default: false
+        type: boolean
   schedule:
     - cron: "0 2 * * 1"   # every Monday at 02:00 UTC (NAFDAC weekly)
     - cron: "0 3 * * 0"   # every Sunday at 03:00 UTC (clinical monthly-ish)
-    - cron: "0 4 1 * *"   # 1st of month at 04:00 UTC (facilities quarterly)
+    - cron: "0 4 * * 0"   # every Sunday at 04:00 UTC (nationwide facility queue)
     - cron: "0 6 * * *"   # daily at 06:00 UTC (news daily)
     - cron: "0 5 * * 0"   # weekly Sunday at 05:00 UTC (alerts weekly)
+    - cron: "30 4 * * 0"  # weekly Sunday at 04:30 UTC (HFR registry)
 
 jobs:
   sync-nafdac:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '0 2 * * 1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -45,10 +61,12 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          APIFY_TOKENS: ${{ secrets.APIFY_TOKENS }}
           APIFY_ACTOR_ID: ${{ secrets.APIFY_ACTOR_ID }}
           APIFY_INPUT: ${{ inputs.max_items && format('{{"maxItems":{0}}}', inputs.max_items) || secrets.APIFY_INPUT }}
 
   sync-clinical:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '0 3 * * 0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -66,6 +84,10 @@ jobs:
           OPENFDA_API_KEY: ${{ secrets.OPENFDA_API_KEY }}
 
   prefill-facilities:
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 4 * * 0') || (github.event_name == 'workflow_dispatch' && inputs.prefill_all == true) }}
+    concurrency:
+      group: nationwide-facility-prefill
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -75,15 +97,41 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Prefill facilities for major cities
-        run: node scripts/prefill-facilities.js ${{ inputs.prefill_all && '--all' || '' }}
+      - name: Add Nigerian cities and towns to the work queue
+        run: node scripts/build-places.js
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          GEOAPIFY_API_KEY: ${{ secrets.GEOAPIFY_API_KEY }}
+      - name: Prefill next nationwide facility blocks
+        run: node scripts/prefill-facilities.js --queue --max-blocks 25
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+  sync-hfr:
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '30 4 * * 0') || (github.event_name == 'workflow_dispatch' && inputs.sync_hfr == true) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    concurrency:
+      group: hfr-registry-sync
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Sync official HFR registry
+        run: node scripts/sync-hfr.js
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          HFR_API_KEY: ${{ secrets.HFR_API_KEY }}
+          HFR_BASE_URL: ${{ secrets.HFR_BASE_URL }}
 
   sync-news:
-    if: ${{ github.event_name == 'schedule' || inputs.sync_news == 'true' }}
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 6 * * *') || (github.event_name == 'workflow_dispatch' && inputs.sync_news == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -98,10 +146,10 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
 
   sync-alerts:
-    if: ${{ github.event_name == 'schedule' || inputs.sync_alerts == 'true' }}
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 5 * * 0') || (github.event_name == 'workflow_dispatch' && inputs.sync_alerts == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

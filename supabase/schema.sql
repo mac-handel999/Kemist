@@ -73,11 +73,31 @@ create table if not exists public.facilities (
   lat           double precision not null,
   lng           double precision not null,
   source        text not null default 'OpenStreetMap',
+  city          text,
+  state         text,
   updated_at    timestamptz not null default now()
 );
 
 create index if not exists facilities_lat_lng_idx on public.facilities (lat, lng);
 create index if not exists facilities_type_idx    on public.facilities (type);
+create index if not exists facilities_state_city_idx on public.facilities (state, city);
+
+-- Active primary/secondary facility registry snapshot supplied for January 2024.
+create table if not exists public.healthcare_registry (
+  record_key text primary key,
+  hcp_code text not null,
+  name text not null,
+  address text,
+  state text,
+  lga text,
+  service_level text,
+  source_year integer not null default 2024,
+  imported_at timestamptz not null default now()
+);
+create index if not exists healthcare_registry_state_idx on public.healthcare_registry (state);
+create index if not exists healthcare_registry_state_lga_idx on public.healthcare_registry (state, lga);
+create index if not exists healthcare_registry_name_idx on public.healthcare_registry (lower(name));
+alter table public.healthcare_registry enable row level security;
 
 -- Remembers which map areas we already pulled from OpenStreetMap, so we do not hit it on every visit
 create table if not exists public.facility_fetch_log (

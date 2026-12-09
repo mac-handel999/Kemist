@@ -120,6 +120,8 @@ supabase/schema.sql
 
 Run the SQL script to create the required tables and database structures.
 
+Then run any incremental migration required by the features you enable, including `supabase/012_admin_facilities.sql` for the admin dashboard and facility registry.
+
 ### 3. Configure environment variables
 
 Copy the example environment file:
@@ -235,10 +237,10 @@ Start with a small number of records and increase `maxItems` after confirming th
 The workflow:
 
 ```text
-.github/workflows/sync-nafdac.yml
+.github/workflows/sync.yml
 ```
 
-is configured to synchronize NAFDAC records weekly.
+is configured to synchronize NAFDAC records weekly and run the other data jobs on their own schedules. If an Apify run reports that all keys are out of quota, the workflow is correctly reporting exhausted Apify account credits; add available account capacity or wait for the quota to reset.
 
 Add the four required secrets to your GitHub repository's Actions secrets according to the workflow configuration.
 
@@ -248,6 +250,52 @@ Every import preserves:
 - Import history in `sync_logs`.
 
 This supports traceability, troubleshooting, and future data auditing.
+
+## 🏥 Import Facilities and the 2024 National Registry
+
+Run `supabase/012_admin_facilities.sql` in the Supabase SQL Editor after `supabase/schema.sql`. It adds structured facility city/state fields, registry storage, and exact dashboard aggregate functions.
+
+Import the supplied Google Maps / Apify dataset (closed and unrelated listings are skipped; imported Google Maps entries are never marked verified):
+
+```bash
+npm run import:apify-facilities -- --dry
+npm run import:apify-facilities
+```
+
+The importer reads `dataset_crawler-google-places_2026-12-07_11-56-39-838.json` by default. It writes matched records to `facilities`, keyed by their stable Maps ID, and retains city/state fields for dashboard filters and summaries.
+
+The January 2024 PDF is a historical primary/secondary healthcare facility registry, not a standalone nationwide pharmacy list. The dedicated searchable page labels it as a 2024 snapshot and does not imply live licensing or map locations. It supports live-as-you-type search and filters for state, LGA, and facility level; however, this PDF does not provide structured LGA values, so LGA filtering needs a source that includes them. The importer keeps different facilities that share an HCP code by assigning each row a stable `record_key`. Install Poppler (`pdftotext`) before importing:
+
+```bash
+npm run import:healthcare-registry -- --dry
+npm run import:healthcare-registry
+```
+
+The registry page is available at `/facility-registry/`. It uses `hcp_code` for repeat-safe imports and includes the Federal Capital Territory when parsing the three-letter FCT code. Install the same Supabase environment variables used by other import scripts before running imports.
+
+## 🇳🇬 Official HFR synchronization
+
+The current active-facility source is the Federal Ministry of Health's National Health Facility Registry (HFR). Request an API key at `https://hfr.fmohconnect.gov.ng/`, set `HFR_API_KEY`, and apply `supabase/013_hfr_registry.sql`.
+
+```bash
+npm run sync:hfr -- --dry --max-pages=2
+npm run sync:hfr
+```
+
+The sync script reads hospitals/clinics, pharmacies, laboratories, and imaging facilities from the HFR v1 API, normalizes their states/LGAs/statuses/services/coordinates, and upserts them into `healthcare_registry` in Supabase. The public registry page serves Kemist's copy of this data; browser users never call HFR directly. The GitHub `sync-hfr` job runs weekly and can also be started from workflow dispatch.
+
+## 🛠️ Admin Dashboard and GitHub Actions
+
+The admin portal is available at `/admin/`. Configure `ADMIN_API_TOKEN` on the server. To show live workflow runs and failed job/step names, configure:
+
+```env
+GITHUB_REPOSITORY=mac-handel999/Kemist
+GITHUB_TOKEN=<fine-grained token with Actions read-only access>
+```
+
+The GitHub token is server-only. The dashboard reads run status and links to the actual GitHub logs; it does not expose the token or proxy raw logs. Facility coverage refreshes the nationwide OSM cities/towns queue weekly and processes a bounded number of blocks each run. OSM place coverage is not exhaustive and imported/map listings still need independent licensing checks.
+
+The admin portal's direct "trigger" shortcuts are intentionally unavailable until a real worker or GitHub Actions dispatch permission is configured; they report this instead of creating fake queued jobs.
 
 ## 🏗️ How Kemist Works
 
@@ -324,6 +372,7 @@ Reports can be reviewed through the Supabase Dashboard.
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/api/facilities/nearby?lat=&lng=&radius=&types=` | Retrieve nearby healthcare facilities |
+| GET | `/api/registry/healthcare?q=&state=&lga=&service_level=&page=` | Search and filter the 2024 national healthcare registry |
 
 Example:
 

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Search the January 2024 national active healthcare facilities registry in Kemist.">
+  <title>Nigeria Healthcare Registry | Kemist</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/registry.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">Kemist</a>
+    <a href="/">Back to Kemist</a>
+  </header>
+  <main>
+    <section class="intro">
+      <p class="eyebrow">Nigeria · Healthcare directory</p>
+      <h1>Active healthcare facilities</h1>
+      <p>Search the national primary and secondary healthcare facility register supplied for January 2024.</p>
+      <div class="notice"><strong>Historical source:</strong> this is a 2024 snapshot, not a live licensing check. The document lists healthcare facilities; it is not a nationwide standalone pharmacy register. This dataset has no verified map coordinates. For current records, visit the <a href="https://hfr.fmohconnect.gov.ng/" target="_blank" rel="noopener noreferrer">National Health Facility Registry</a>; pharmacy premises are regulated by the <a href="https://pcn.gov.ng/" target="_blank" rel="noopener noreferrer">Pharmacy Council of Nigeria</a>.</div>
+    </section>
+
+    <section class="directory" aria-label="Facility directory">
+      <div class="source-tabs" aria-label="Registry source">
+        <button id="sourceHfr" type="button" class="active" data-source="hfr">Current HFR data</button>
+        <button id="source2024" type="button" data-source="2024">2024 snapshot</button>
+      </div>
+      <div class="toolbar">
+        <label class="search">
+          <span class="sr-only">Search facilities</span>
+          <input id="query" type="search" placeholder="Search facility name, HCP code, or address">
+        </label>
+        <label>
+          <span class="sr-only">Filter by state</span>
+          <select id="state"><option value="">All states</option></select>
+        </label>
+        <label>
+          <span class="sr-only">Filter by Local Government Area</span>
+          <input id="lga" type="search" placeholder="Local Government Area">
+        </label>
+        <label>
+          <span class="sr-only">Filter by facility level</span>
+          <select id="serviceLevel">
+            <option value="">All facility levels</option>
+            <option value="Primary">Primary</option>
+            <option value="Secondary">Secondary</option>
+            <option value="Tertiary">Tertiary</option>
+          </select>
+        </label>
+        <button id="searchButton" type="button">Search</button>
+      </div>
+      <p class="filter-note">Current HFR records are stored on Kemist's server after synchronization. The 2024 PDF source does not include structured LGA values.</p>
+      <p id="summary" class="summary" aria-live="polite">Loading registry…</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Facility</th><th>HCP code</th><th>State</th><th>LGA</th><th>Address</th><th>Facility level</th><th>Status</th></tr></thead>
+          <tbody id="records"><tr><td colspan="7">Loading…</td></tr></tbody>
+        </table>
+      </div>
+      <nav class="pagination" aria-label="Registry pages">
+        <button id="previous" type="button" disabled>Previous</button>
+        <span id="pageLabel">Page 1</span>
+        <button id="next" type="button" disabled>Next</button>
+      </nav>
+    </section>
+  </main>
+  <script src="/js/facility-registry.js"></script>
+</body>
+</html>

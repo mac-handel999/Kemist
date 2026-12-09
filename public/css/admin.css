@@ -216,6 +216,16 @@ body {
 
 .admin-section.active { display: block; animation: fadeIn 200ms ease; }
 
+.coverage-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.coverage-overview .card { min-width: 0; }
+.coverage-overview .table-container { max-height: 280px; }
+
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
@@ -813,6 +823,7 @@ tbody tr:last-child td { border-bottom: none; }
 }
 
 @media (max-width: 640px) {
+  .coverage-overview { grid-template-columns: 1fr; }
   .top-bar { padding: 0 1rem; }
   .page-title { font-size: 1rem; }
   .admin-section { padding: 1rem; }

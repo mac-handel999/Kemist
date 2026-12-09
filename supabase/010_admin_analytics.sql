@@ -25,6 +25,7 @@ CREATE INDEX IF NOT EXISTS idx_analytics_events_medicine ON analytics_events (me
 ALTER TABLE analytics_events ENABLE ROW LEVEL SECURITY;
 
 -- Admin can read all analytics
+DROP POLICY IF EXISTS "admin_read_analytics" ON analytics_events;
 CREATE POLICY "admin_read_analytics" ON analytics_events
   FOR SELECT TO authenticated
   USING (
@@ -36,6 +37,7 @@ CREATE POLICY "admin_read_analytics" ON analytics_events
   );
 
 -- Service role can insert (for tracking from API)
+DROP POLICY IF EXISTS "service_insert_analytics" ON analytics_events;
 CREATE POLICY "service_insert_analytics" ON analytics_events
   FOR INSERT TO service_role
   WITH CHECK (true);
@@ -78,6 +80,7 @@ CREATE INDEX IF NOT EXISTS idx_image_candidates_source_domain ON image_candidate
 ALTER TABLE image_candidates ENABLE ROW LEVEL SECURITY;
 
 -- Admin can read all candidates
+DROP POLICY IF EXISTS "admin_read_candidates" ON image_candidates;
 CREATE POLICY "admin_read_candidates" ON image_candidates
   FOR SELECT TO authenticated
   USING (
@@ -89,6 +92,7 @@ CREATE POLICY "admin_read_candidates" ON image_candidates
   );
 
 -- Service role can insert/update
+DROP POLICY IF EXISTS "service_manage_candidates" ON image_candidates;
 CREATE POLICY "service_manage_candidates" ON image_candidates
   FOR ALL TO service_role
   USING (true) WITH CHECK (true);

@@ -97,6 +97,7 @@ function formatDuration(start, end) {
 function getStatusBadgeClass(status) {
   const map = {
     success: 'badge-success',
+    failure: 'badge-failed',
     failed: 'badge-failed',
     running: 'badge-running',
     queued: 'badge-queued',
@@ -146,6 +147,10 @@ async function fetchJobs(page = 1, filters = {}) {
   return apiRequest(`/jobs?${params}`);
 }
 
+async function fetchGitHubActions() {
+  return apiRequest('/github/actions');
+}
+
 async function fetchAnalytics(days = 30) {
   return apiRequest(`/analytics?days=${days}`);
 }
@@ -178,12 +183,10 @@ function renderOverview(data) {
   
   // Stats cards
   const statCards = [
-    { key: 'totalUsers', label: 'Total Users', icon: 'users', class: 'primary' },
     { key: 'pageVisitsToday', label: 'Visits Today', icon: 'activity', class: 'success' },
     { key: 'pageVisits30d', label: 'Visits (30d)', icon: 'trending-up', class: 'info' },
     { key: 'nafdacRecords', label: 'NAFDAC Records', icon: 'database', class: 'primary' },
-    { key: 'openfdaRecords', label: 'OpenFDA Records', icon: 'flask-conical', class: 'purple' },
-    { key: 'dailymedLabels', label: 'DailyMed Labels', icon: 'file-text', class: 'warning' },
+    { key: 'openfdaRecords', label: 'US FDA Clinical Records', icon: 'flask-conical', class: 'purple' },
     { key: 'facilities', label: 'Health Facilities', icon: 'map-pin', class: 'success' },
     { key: 'medicineImages', label: 'Medicine Images', icon: 'image', class: 'info' },
     { key: 'imageCandidatesPending', label: 'Images Pending Review', icon: 'alert-circle', class: 'warning' },
@@ -220,6 +223,16 @@ function renderOverview(data) {
       </div>
     `;
   }).join('');
+
+  const facilityTypes = stats.facilitiesByType || [];
+  $('#overviewFacilityTypes').innerHTML = facilityTypes.map(item => `
+    <tr><td>${escapeHtml(item.value)}</td><td>${formatNumber(item.count)}</td></tr>
+  `).join('') || '<tr><td colspan="2" style="text-align:center;color:var(--text-muted);">No facility data</td></tr>';
+
+  const facilityLocations = (stats.facilitiesByLocation || []).slice(0, 10);
+  $('#overviewFacilityLocations').innerHTML = facilityLocations.map(item => `
+    <tr><td>${escapeHtml(item.city)}</td><td>${escapeHtml(item.state)}</td><td>${formatNumber(item.count)}</td></tr>
+  `).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--text-muted);">No location data</td></tr>';
   
   // Recent jobs table
   const recentJobs = jobs.recentRuns || [];
@@ -228,16 +241,11 @@ function renderOverview(data) {
     <tr>
       <td><code>${escapeHtml(job.job_type)}</code></td>
       <td><span class="badge ${getStatusBadgeClass(job.status)}">${escapeHtml(job.status)}</span></td>
-      <td>${formatNumber(job.records_found)}</td>
+      <td>${formatNumber(job.records_seen)}</td>
       <td>${formatDuration(job.started_at, job.finished_at)}</td>
       <td>${formatDate(job.started_at)}</td>
-      <td>
-        ${job.status === 'failed' || job.status === 'cancelled' 
-          ? `<button class="btn btn-ghost btn-xs" onclick="retryJobHandler('${job.id}')">Retry</button>`
-          : '—'}
-      </td>
     </tr>
-  `).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:2rem;">No recent jobs</td></tr>';
+  `).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:2rem;">No recent jobs</td></tr>';
   
   // API Usage Chart
   renderApiUsageChart(apiUsage);
@@ -358,9 +366,8 @@ async function renderMedicines() {
     const grid = $('#medStatsGrid');
     const cards = [
       { key: 'nafdac.total', label: 'NAFDAC Records', value: stats.nafdac?.total ?? 0, icon: 'database', class: 'primary' },
-      { key: 'clinical.totalIngredients', label: 'Clinical Ingredients', value: stats.clinical?.totalIngredients ?? 0, icon: 'flask-conical', class: 'purple' },
-      { key: 'dailymed.totalLabels', label: 'DailyMed Labels', value: stats.dailymed?.totalLabels ?? 0, icon: 'file-text', class: 'warning' },
-      { key: 'dailymed.withMedia', label: 'Labels with Media', value: stats.dailymed?.withMedia ?? 0, icon: 'image', class: 'info' },
+      { key: 'clinical.usFdaLabels', label: 'US FDA Clinical Records', value: stats.clinical?.usFdaLabels ?? 0, icon: 'flask-conical', class: 'purple' },
+      { key: 'clinical.totalIngredients', label: 'All Clinical Records', value: stats.clinical?.totalIngredients ?? 0, icon: 'file-text', class: 'warning' },
       { key: 'images.totalDrugs', label: 'Total Drugs', value: stats.images?.totalDrugs ?? 0, icon: 'package', class: 'primary' },
       { key: 'images.withImages', label: 'Drugs with Images', value: stats.images?.withImages ?? 0, icon: 'check-circle', class: 'success' },
       { key: 'images.coveragePercent', label: 'Image Coverage', value: stats.images?.coveragePercent ?? 0, icon: 'percent', class: 'success', suffix: '%' },
@@ -404,13 +411,6 @@ async function renderMedicines() {
       <tr><td>${escapeHtml(s.value)}</td><td>${formatNumber(s.count)}</td></tr>
     `).join('') || '<tr><td colspan="2" style="text-align:center;color:var(--text-muted);">No data</td></tr>';
     
-    // DailyMed stats
-    $('#dailymedStats').innerHTML = `
-      <div class="stat-mini"><div class="stat-mini-value">${formatNumber(stats.dailymed?.totalLabels ?? 0)}</div><div class="stat-mini-label">Total Labels</div></div>
-      <div class="stat-mini"><div class="stat-mini-value">${formatNumber(stats.dailymed?.withMedia ?? 0)}</div><div class="stat-mini-label">With Media</div></div>
-      <div class="stat-mini"><div class="stat-mini-value">${formatNumber(stats.dailymed?.withoutMedia ?? 0)}</div><div class="stat-mini-label">Without Media</div></div>
-    `;
-    
     // Image stats
     $('#imageStats').innerHTML = `
       <div class="stat-mini"><div class="stat-mini-value">${formatNumber(stats.images?.totalDrugs ?? 0)}</div><div class="stat-mini-label">Total Drugs</div></div>
@@ -436,18 +436,12 @@ async function renderJobs(page = 1) {
         <td><span class="badge ${getStatusBadgeClass(job.status)}">${escapeHtml(job.status)}</span></td>
         <td>${formatNumber(job.records_found)}</td>
         <td>${formatNumber(job.records_inserted)}</td>
-        <td>${formatNumber(job.records_updated)}</td>
-        <td>${formatNumber(job.records_skipped)}</td>
+        <td>${formatNumber(job.errors)}</td>
         <td>${job.error_message ? `<span class="text-danger" title="${escapeHtml(job.error_message)}">${escapeHtml(job.error_message.substring(0, 50))}…</span>` : '—'}</td>
         <td>${formatDate(job.started_at)}</td>
         <td>${formatDate(job.finished_at)}</td>
-        <td>
-          ${(job.status === 'failed' || job.status === 'cancelled') 
-            ? `<button class="btn btn-ghost btn-xs" onclick="retryJobHandler('${job.id}')">Retry</button>`
-            : '—'}
-        </td>
       </tr>
-    `).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--text-muted);padding:2rem;">No jobs found</td></tr>';
+    `).join('') || '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:2rem;">No jobs found</td></tr>';
     
     // Pagination
     const totalPages = Math.ceil(total / 50);
@@ -458,10 +452,46 @@ async function renderJobs(page = 1) {
   }
 }
 
+async function renderGitHubActions() {
+  const status = $('#githubActionsStatus');
+  const tbody = $('#githubActionsTable tbody');
+  if (!status || !tbody) return;
+  status.textContent = 'Loading workflow status…';
+  tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Loading GitHub Actions…</td></tr>';
+
+  try {
+    const response = await fetchGitHubActions();
+    const { repository, authenticated, runs } = response.data;
+    const failedRuns = runs.filter(run => run.conclusion === 'failure').length;
+    status.textContent = `${repository} · ${failedRuns} failed of ${runs.length} recent runs · ${authenticated ? 'authenticated' : 'public API'}`;
+    tbody.innerHTML = runs.map(run => {
+      const failures = run.jobs
+        .filter(job => job.conclusion === 'failure')
+        .map(job => `${job.name}${job.failedSteps.length ? `: ${job.failedSteps.join(', ')}` : ''}`)
+        .join('; ');
+      const result = run.conclusion || run.status;
+      const safeUrl = /^https:\/\/github\.com\//.test(run.url) ? run.url : '#';
+      return `
+        <tr>
+          <td>${escapeHtml(run.name)} <span class="text-muted">#${formatNumber(run.runNumber)}</span></td>
+          <td><span class="badge ${getStatusBadgeClass(result)}">${escapeHtml(result)}</span></td>
+          <td>${escapeHtml(run.event)} · ${escapeHtml(run.branch)}</td>
+          <td>${formatDate(run.createdAt)}</td>
+          <td>${failures ? `<span class="text-danger">${escapeHtml(failures)}</span>` : '—'}</td>
+          <td><a href="${safeUrl}" target="_blank" rel="noopener noreferrer">Open run</a></td>
+        </tr>
+      `;
+    }).join('') || '<tr><td colspan="6" style="text-align:center;">No workflow runs found.</td></tr>';
+  } catch (error) {
+    status.textContent = 'GitHub Actions unavailable';
+    tbody.innerHTML = `<tr><td colspan="6" class="text-danger">${escapeHtml(error.message)}. Configure GITHUB_REPOSITORY and a read-only GITHUB_TOKEN.</td></tr>`;
+  }
+}
+
 async function renderCoverage() {
   try {
     const data = await fetchCoverage();
-    const { byState, byStatus, bySource, areas } = data.data;
+    const { byState, byStatus, facilitiesByType, facilitiesByState, facilitiesByLocation, facilitiesTotal, areas } = data.data;
     
     // Coverage stats
     const grid = $('#coverageStatsGrid');
@@ -469,7 +499,7 @@ async function renderCoverage() {
     const doneAreas = byStatus.find(s => s.value === 'done')?.count || 0;
     const pendingAreas = byStatus.find(s => s.value === 'pending')?.count || 0;
     const failedAreas = byStatus.find(s => s.value === 'failed')?.count || 0;
-    const totalFacilities = bySource.reduce((sum, s) => sum + s.count, 0);
+    const totalFacilities = facilitiesTotal || 0;
     
     grid.innerHTML = [
       { label: 'Total Areas', value: totalAreas, icon: 'layers', class: 'primary' },
@@ -508,9 +538,17 @@ async function renderCoverage() {
     }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">No data</td></tr>';
     
     // Facility sources
-    $('#facilitySourceTable tbody').innerHTML = bySource.map(s => `
+    $('#facilitySourceTable tbody').innerHTML = (facilitiesByType || []).map(s => `
       <tr><td>${escapeHtml(s.value)}</td><td>${formatNumber(s.count)}</td></tr>
     `).join('') || '<tr><td colspan="2" style="text-align:center;color:var(--text-muted);">No data</td></tr>';
+
+    $('#facilityStateTable tbody').innerHTML = (facilitiesByState || []).map(item => `
+      <tr><td>${escapeHtml(item.value)}</td><td>${formatNumber(item.count)}</td></tr>
+    `).join('') || '<tr><td colspan="2" style="text-align:center;color:var(--text-muted);">No location data</td></tr>';
+
+    $('#facilityLocationTable tbody').innerHTML = (facilitiesByLocation || []).map(item => `
+      <tr><td>${escapeHtml(item.city)}</td><td>${escapeHtml(item.state)}</td><td>${formatNumber(item.count)}</td></tr>
+    `).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--text-muted);">No location data</td></tr>';
     
   } catch (e) {
     showToast('Failed to load coverage: ' + e.message, 'error');
@@ -590,7 +628,7 @@ function showSection(sectionId) {
     case 'overview': loadOverview(); break;
     case 'analytics': renderAnalytics(); break;
     case 'medicines': renderMedicines(); break;
-    case 'jobs': renderJobs(1); break;
+    case 'jobs': renderJobs(1); renderGitHubActions(); break;
     case 'coverage': renderCoverage(); break;
     case 'images': renderImages(1); break;
     case 'health': renderHealth(); break;
@@ -746,7 +784,7 @@ function initControls() {
   // Refresh buttons
   $('#refreshBtn')?.addEventListener('click', () => {
     if (state.currentSection === 'overview') loadOverview();
-    else if (state.currentSection === 'jobs') renderJobs(state.jobsPage);
+    else if (state.currentSection === 'jobs') { renderJobs(state.jobsPage); renderGitHubActions(); }
     else if (state.currentSection === 'analytics') renderAnalytics();
     else if (state.currentSection === 'medicines') renderMedicines();
     else if (state.currentSection === 'coverage') renderCoverage();
