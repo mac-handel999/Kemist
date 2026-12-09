@@ -494,7 +494,7 @@ const ICON = {
           h('div', { class: 'illustration-wrap', html: illustration }),
           h('figcaption', null,
             h('span', { class: 'img-caption' }, 'Illustration, not the actual pack'),
-            h('a', { class: 'btn small', href: `#/report-medicine?${new URLSearchParams({ product: d.product_name, nrn: d.nrn })}` }, 'Have a photo of this pack? Send it to us')));
+            h('a', { class: 'btn small', href: `#/report-medicine?${new URLSearchParams({ product: d.product_name, nrn: d.nrn, drug_id: d.id })}` }, 'Upload a photo of this pack')));
       }
       
       const rows = [
@@ -542,7 +542,7 @@ const ICON = {
           h('div', { class: 'results' }, sim.data.map(medicineCard))),
         h('div', { class: 'actions' },
           h('a', { class: 'btn primary', href: '#/nearby' }, icon('locate'), 'Find a pharmacy near me'),
-          h('a', { class: 'btn', href: `#/report?${new URLSearchParams({ product: d.product_name, nrn: d.nrn })}` }, 'Report a problem with this product')));
+          h('a', { class: 'btn', href: `#/report?${new URLSearchParams({ product: d.product_name, nrn: d.nrn, drug_id: d.id })}` }, 'Report a problem with this product')));
       document.dispatchEvent(new CustomEvent('kemist:drug-rendered', { detail: { drug: d, page } }));
       view.focus({ preventScroll: true });
     } catch (e) {
@@ -607,6 +607,13 @@ const ICON = {
     view.append(h('div', { class: 'page' },
       h('div', { class: 'stack' }, h('h1', null, 'Report a problem'),
         h('p', { class: 'lead' }, 'Tell us about a medicine that looks fake, is packaged wrongly, or has a wrong record. Reports are reviewed by people, not shown publicly.')),
+      h('p', { class: 'hint' }, 'Have a pack photo to share? ', h('a', {
+        href: `#/report-medicine?${new URLSearchParams({
+          product: params.get('product') || '',
+          nrn: params.get('nrn') || '',
+          drug_id: params.get('drug_id') || '',
+        })}`,
+      }, 'Open the medicine report and image upload form.')),
       form));
   }
 
@@ -752,8 +759,9 @@ h('p', null, 'This feature complies with the Nigeria Data Protection Act. Locati
 
     const f = {
       type: h('select', { id: 'rtype', name: 'report_type', required: true }, types.map(([v, l]) => h('option', { value: v }, l))),
-      product: h('input', { id: 'rproduct', name: 'product_name', required: true, maxlength: '150', placeholder: 'e.g. Paracetamol 500mg Tablet', autocomplete: 'off' }),
-      nrn: h('input', { id: 'rnrn', name: 'nrn', maxlength: '40', placeholder: 'NAFDAC registration number (if known)', autocomplete: 'off' }),
+      product: h('input', { id: 'rproduct', name: 'product_name', required: true, maxlength: '150', value: params.get('product') || '', placeholder: 'e.g. Paracetamol 500mg Tablet', autocomplete: 'off' }),
+      nrn: h('input', { id: 'rnrn', name: 'nrn', maxlength: '40', value: params.get('nrn') || '', placeholder: 'NAFDAC registration number (if known)', autocomplete: 'off' }),
+      drugId: h('input', { type: 'hidden', name: 'drug_id', value: params.get('drug_id') || '' }),
       batch: h('input', { id: 'rbatch', name: 'batch_number', maxlength: '50', placeholder: 'Batch number (if on pack)', autocomplete: 'off' }),
       expiry: h('input', { id: 'rexpiry', name: 'expiry_date', type: 'date' }),
       manufacturer: h('input', { id: 'rmanuf', name: 'manufacturer', maxlength: '150', placeholder: 'Manufacturer name (if known)', autocomplete: 'off' }),
@@ -761,6 +769,8 @@ h('p', null, 'This feature complies with the Nigeria Data Protection Act. Locati
       purchase: h('input', { id: 'rpurchase', name: 'purchase_date', type: 'date' }),
       details: h('textarea', { id: 'rdetails', name: 'details', required: true, minlength: '10', maxlength: '2000', placeholder: 'What did you notice? E.g. blurry print, different color tablets, no batch number, unusual smell...' }),
       contact: h('input', { id: 'rcontact', name: 'contact', maxlength: '120', placeholder: 'Phone or email for follow-up (optional)', autocomplete: 'off' }),
+      images: h('input', { id: 'rimages', name: 'images', type: 'file', accept: 'image/jpeg,image/png,image/webp', multiple: true }),
+      imageConsent: h('input', { id: 'rimage-consent', name: 'image_consent', type: 'checkbox', value: 'yes' }),
       trap: h('input', { name: 'website', tabindex: '-1', autocomplete: 'off', 'aria-hidden': 'true' }),
     };
     const submit = h('button', { class: 'btn primary', type: 'submit' }, 'Submit Report');
@@ -769,18 +779,43 @@ h('p', null, 'This feature complies with the Nigeria Data Protection Act. Locati
       class: 'form',
       onsubmit: async (e) => {
         e.preventDefault();
+        const selectedImages = Array.from(f.images.files);
+        if (selectedImages.length > 5) {
+          status.replaceChildren(h('div', { class: 'msg err', role: 'alert' }, 'Upload no more than 5 images.'));
+          return;
+        }
+        if (selectedImages.reduce((total, file) => total + file.size, 0) > 4 * 1024 * 1024) {
+          status.replaceChildren(h('div', { class: 'msg err', role: 'alert' }, 'The combined image upload must be no larger than 4 MB.'));
+          return;
+        }
+        if (selectedImages.some((file) => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024)) {
+          status.replaceChildren(h('div', { class: 'msg err', role: 'alert' }, 'Use JPEG, PNG, or WebP images no larger than 3 MB each.'));
+          return;
+        }
+        if (selectedImages.length && !f.imageConsent.checked) {
+          status.replaceChildren(h('div', { class: 'msg err', role: 'alert' }, 'Confirm that you have permission to share these pack photos.'));
+          return;
+        }
+
         submit.disabled = true;
         status.replaceChildren(loading('Submitting'));
         try {
-          await api('/api/medicine-reports', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              report_type: f.type.value, product_name: f.product.value, nrn: f.nrn.value,
-              batch_number: f.batch.value, expiry_date: f.expiry.value || null,
-              manufacturer: f.manufacturer.value, where_bought: f.where.value,
-              purchase_date: f.purchase.value || null, details: f.details.value, contact: f.contact.value
-            }),
-          });
+          const formData = new FormData();
+          formData.append('report_type', f.type.value);
+          formData.append('product_name', f.product.value);
+          formData.append('nrn', f.nrn.value);
+          formData.append('drug_id', f.drugId.value);
+          formData.append('batch_number', f.batch.value);
+          formData.append('expiry_date', f.expiry.value);
+          formData.append('manufacturer', f.manufacturer.value);
+          formData.append('where_bought', f.where.value);
+          formData.append('purchase_date', f.purchase.value);
+          formData.append('details', f.details.value);
+          formData.append('contact', f.contact.value);
+          formData.append('image_consent', f.imageConsent.checked ? 'yes' : '');
+          formData.append('website', f.trap.value);
+          selectedImages.forEach((file) => formData.append('images', file, file.name));
+          const result = await api('/api/medicine-reports', { method: 'POST', body: formData });
           
           // Track report submission
           await trackEvent('report_submitted', { 
@@ -790,13 +825,15 @@ h('p', null, 'This feature complies with the Nigeria Data Protection Act. Locati
               has_nrn: !!f.nrn.value, 
               has_batch: !!f.batch.value,
               has_manufacturer: !!f.manufacturer.value,
-              has_contact: !!f.contact.value 
+              has_contact: !!f.contact.value,
+              image_count: selectedImages.length,
             }
           });
           
           view.replaceChildren(h('div', { class: 'page' },
             h('a', { class: 'back', href: '#/check' }, icon('back'), 'Back to Check'),
             h('div', { class: 'msg ok', role: 'status' }, 'Report submitted. Thank you for helping keep medicines safe.'),
+            result.image_count > 0 && h('p', { class: 'hint' }, `${result.image_count} pack photo${result.image_count === 1 ? '' : 's'} submitted for review. Approved images linked to a medicine record will appear on its Check page.`),
             h('p', { class: 'hint' }, 'If someone is unwell after taking a medicine, get medical help now. Do not wait for a reply.'),
             h('a', { class: 'btn', href: '#/check' }, 'Back to Check')));
         } catch (err) {
@@ -815,6 +852,11 @@ h('p', null, 'This feature complies with the Nigeria Data Protection Act. Locati
       field('Purchase date', 'rpurchase', f.purchase, 'Optional.'),
       field('What did you notice?', 'rdetails', f.details, 'Describe the problem. Do not include personal health details.'),
       field('How can we reach you?', 'rcontact', f.contact, 'Optional phone or email if you want a follow-up.'),
+      f.drugId,
+      field('Add pack photos', 'rimages', f.images, 'Optional. Up to 5 JPEG, PNG, or WebP photos, 3 MB each (4 MB total).'),
+      h('div', { class: 'field image-consent' },
+        h('label', { for: 'rimage-consent' }, f.imageConsent, 'I have permission to share these photos publicly and they contain no personal information.'),
+        h('span', { class: 'hint' }, 'Images use the public drug-images bucket. They will not appear on a medicine page until approved.')),
       h('div', { class: 'hp' }, h('label', null, 'Leave this empty', f.trap)),
       submit, status);
 

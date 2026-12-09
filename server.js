@@ -68,6 +68,7 @@ app.use('/api/drugs', require('./src/routes/drugs'));
 app.use('/api/facilities', require('./src/routes/facilities'));
 app.use('/api/registry', require('./src/routes/registry'));
 app.use('/api/reports', require('./src/routes/reports'));
+app.use('/api/medicine-reports', require('./src/routes/medicine-reports'));
 app.use('/api/clinical', require('./src/routes/clinical'));
 app.use('/api/alerts', require('./src/routes/alerts'));
 app.use('/api/news', require('./src/routes/news'));

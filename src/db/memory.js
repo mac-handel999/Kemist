@@ -12,6 +12,7 @@ const drugs = [];
 const facilities = new Map();   // osm_id -> facility
 const cells = new Map();        // cell -> fetched_at ms
 const reports = [];
+const medicineReports = [];
 
 for (const raw of require(path.join(__dirname, '..', '..', 'data', 'sample-drugs.json'))) {
   const r = normalizeNafdacRecord(raw, { source: 'Demo sample' });
@@ -100,6 +101,12 @@ module.exports = {
   async insertReport(report) {
     const row = { id: crypto.randomUUID(), status: 'new', created_at: new Date().toISOString(), ...report };
     reports.push(row);
+    return { id: row.id };
+  },
+
+  async insertMedicineReport(report) {
+    const row = { id: crypto.randomUUID(), status: 'new', created_at: new Date().toISOString(), ...report };
+    medicineReports.push(row);
     return { id: row.id };
   },
 

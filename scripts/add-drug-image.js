@@ -14,6 +14,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { createClient } = require('@supabase/supabase-js');
 const { nrnKey } = require('../src/lib/helpers');
+const { MAX_DRUG_IMAGE_SIZE, detectDrugImage } = require('../src/lib/drug-image');
 
 const url = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
@@ -21,33 +22,18 @@ if (!url || !key) { console.error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY mu
 const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
 const BUCKET = 'drug-images';
-const MAX_SIZE = 3 * 1024 * 1024; // 3 MB
-const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp'];
-const MAGIC = {
-  jpeg: [0xFF, 0xD8, 0xFF],
-  png: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
-  webp: [0x52, 0x49, 0x46, 0x46], // RIFF (need to check WEBP at offset 8)
-};
 
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(`--${n}`);
 const opts = (n) => args.flatMap((a, i) => (a === `--${n}` && args[i + 1] ? [args[i + 1]] : []));
 const opt = (n, d = null) => opts(n)[0] ?? d;
 
-function detectExt(buf) {
-  if (buf[0] === MAGIC.jpeg[0] && buf[1] === MAGIC.jpeg[1] && buf[2] === MAGIC.jpeg[2]) return 'jpg';
-  if (buf[0] === MAGIC.png[0] && buf[1] === MAGIC.png[1] && buf[2] === MAGIC.png[2] && buf[3] === MAGIC.png[3] && buf[4] === MAGIC.png[4] && buf[5] === MAGIC.png[5] && buf[6] === MAGIC.png[6] && buf[7] === MAGIC.png[7]) return 'png';
-  if (buf[0] === MAGIC.webp[0] && buf[1] === MAGIC.webp[1] && buf[2] === MAGIC.webp[2] && buf[3] === MAGIC.webp[3] && buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50) return 'webp';
-  return null;
-}
-
 async function uploadOne(filePath, drugId, kind, licence, by, credit) {
   const buf = fs.readFileSync(filePath);
-  if (buf.length > MAX_SIZE) throw new Error(`File too large: ${buf.length} bytes (max ${MAX_SIZE})`);
-  const ext = detectExt(buf);
-  if (!ext) throw new Error('Unsupported file type (only JPEG, PNG, WebP)');
-  const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
-  if (!ALLOWED_MIME.includes(mime)) throw new Error(`MIME not allowed: ${mime}`);
+  if (buf.length > MAX_DRUG_IMAGE_SIZE) throw new Error(`File too large: ${buf.length} bytes (max ${MAX_DRUG_IMAGE_SIZE})`);
+  const image = detectDrugImage(buf);
+  if (!image) throw new Error('Unsupported file type (only JPEG, PNG, WebP)');
+  const { extension: ext, mimeType: mime } = image;
 
   const storagePath = `${crypto.randomUUID()}.${ext}`;
   const { error: upErr } = await db.storage.from(BUCKET).upload(storagePath, buf, { contentType: mime, upsert: false });

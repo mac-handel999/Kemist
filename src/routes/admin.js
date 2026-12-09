@@ -316,19 +316,61 @@ router.patch('/images/candidates/:id', async (req, res) => {
       return res.status(503).json({ error: 'Image candidate review requires the Supabase database' });
     }
 
-    const { data: candidate, error } = await store.client
+    const { data: pendingCandidate, error: candidateErr } = await store.client
+      .from('image_candidates')
+      .select('id,drug_id,download_path')
+      .eq('id', id)
+      .eq('status', 'pending')
+      .maybeSingle();
+    if (candidateErr) throw candidateErr;
+    if (!pendingCandidate) return res.status(404).json({ error: 'Pending image candidate not found' });
+
+    const publishUploadedImage = status === 'approved' &&
+      typeof pendingCandidate.download_path === 'string' &&
+      pendingCandidate.download_path.startsWith('medicine-reports/');
+    if (publishUploadedImage && !pendingCandidate.drug_id) {
+      return res.status(409).json({ error: 'Link this image to a medicine record before approving it for the Check page.' });
+    }
+
+    let approvedImageId = null;
+    if (publishUploadedImage) {
+      const { data: image, error: imageErr } = await store.client
+        .from('drug_images')
+        .insert({
+          drug_id: pendingCandidate.drug_id,
+          storage_path: pendingCandidate.download_path,
+          kind: 'pack',
+          uploaded_by: 'user',
+          licence: 'user-submitted-with-permission',
+          credit: 'Community submission',
+          status: 'approved',
+        })
+        .select('id')
+        .single();
+      if (imageErr) throw imageErr;
+      approvedImageId = image.id;
+    }
+
+    const { data: candidate, error: updateErr } = await store.client
       .from('image_candidates')
       .update({
         status,
         rejection_reason: status === 'rejected' ? rejectionReason : null,
         reviewed_at: new Date().toISOString(),
+        approved_image_id: approvedImageId,
       })
       .eq('id', id)
       .eq('status', 'pending')
-      .select('id,status,rejection_reason,reviewed_at')
+      .select('id,status,rejection_reason,reviewed_at,approved_image_id')
       .maybeSingle();
-    if (error) throw error;
-    if (!candidate) return res.status(404).json({ error: 'Pending image candidate not found' });
+    if (updateErr || !candidate) {
+      if (approvedImageId) {
+        const { error: cleanupErr } = await store.client.from('drug_images').delete().eq('id', approvedImageId);
+        if (cleanupErr) console.error('Failed to roll back approved user image:', cleanupErr);
+      }
+      if (updateErr) throw updateErr;
+      return res.status(409).json({ error: 'This image candidate has already been reviewed.' });
+    }
 
     res.json({ success: true, data: candidate });
   } catch (error) {

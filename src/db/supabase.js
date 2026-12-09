@@ -92,4 +92,10 @@ module.exports = {
     if (error) fail(error, 'insert report');
     return { id: data.id };
   },
+
+  async insertMedicineReport(report) {
+    const { data, error } = await db.from('medicine_reports').insert(report).select('id').single();
+    if (error) fail(error, 'insert medicine report');
+    return { id: data.id };
+  },
 };
