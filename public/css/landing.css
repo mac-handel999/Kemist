@@ -428,6 +428,14 @@ img, svg { display: block; max-width: 100%; }
   line-height: 1.7;
 }
 
+.feature-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  margin-top: 1rem;
+  font-weight: 700;
+}
+
 .feature-tags {
   display: flex;
   flex-wrap: wrap;

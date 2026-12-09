@@ -77,6 +77,9 @@ app.use('/api/admin', require('./src/routes/admin'));
 app.use('/api/analytics', require('./src/routes/analytics'));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint not found.' }));
 
+app.get(['/admin', '/admin/'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin', 'index.html'));
+});
 app.use(express.static(path.join(__dirname, 'public'), {
   index: false,
   maxAge: '1h',
