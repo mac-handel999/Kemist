@@ -174,7 +174,9 @@
       <div class="analytics-grid">
         <div class="chart-card wide" data-aos="fade-up">
           <h3>Daily Page Visits</h3>
-          <canvas id="dailyVisitsChart" height="250"></canvas>
+          <div class="daily-visits-chart-wrap">
+            <canvas id="dailyVisitsChart"></canvas>
+          </div>
         </div>
         <div class="chart-card" data-aos="fade-up" data-aos-delay="100">
           <h3>Top Pages</h3>
@@ -396,7 +398,7 @@
             <option value="downloaded">Downloaded</option>
           </select>
         </label>
-        <input type="text" id="imageSearch" placeholder="Search by drug name or NRN..." class="search-input" aria-label="Search images">
+        <input type="text" id="imageSearch" placeholder="Search by medicine name or NRN..." class="search-input" aria-label="Search images">
         <button class="btn btn-primary" id="refreshImages">Refresh</button>
         <button class="btn btn-secondary" id="triggerImageEnrichment">Enrich Missing</button>
       </div>
@@ -407,7 +409,7 @@
             <thead>
               <tr>
                 <th>Drug / NRN</th>
-                <th>Thumbnail</th>
+                <th>Image</th>
                 <th>Search Query</th>
                 <th>Source</th>
                 <th>Status</th>
@@ -431,12 +433,12 @@
           </div>
           <div class="modal-body">
             <div class="image-review">
-              <img id="modalImage" src="" alt="Candidate image">
+              <a id="modalImageLink" href="#" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Open candidate image</a>
               <div class="image-info">
                 <p><strong>Drug:</strong> <span id="modalDrug"></span></p>
                 <p><strong>NRN:</strong> <span id="modalNrn"></span></p>
                 <p><strong>Search Query:</strong> <span id="modalQuery"></span></p>
-                <p><strong>Source:</strong> <a id="modalSourceLink" href="#" target="_blank">View Source Page</a></p>
+                <p><strong>Source:</strong> <a id="modalSourceLink" href="#" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">View Source Page</a></p>
                 <p><strong>Dimensions:</strong> <span id="modalDims"></span></p>
               </div>
             </div>
@@ -461,7 +463,6 @@
                 <option value="other">Other</option>
               </select>
             </div>
-            <textarea id="rejectionNote" placeholder="Additional notes..." rows="3" hidden></textarea>
             <div class="modal-footer">
               <button class="btn btn-secondary" id="modalCancel">Cancel</button>
               <button class="btn btn-primary" id="modalSubmit">Submit</button>

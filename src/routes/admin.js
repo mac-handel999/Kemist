@@ -244,6 +244,100 @@ router.post('/jobs/:id/retry', async (req, res) => {
 });
 
 /**
+ * GET /api/admin/images/candidates
+ * Paginated image candidates with optional status and text filters.
+ */
+router.get('/images/candidates', async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
+    const status = String(req.query.status || '');
+    const allowedStatuses = ['pending', 'approved', 'rejected', 'downloaded'];
+    if (status && !allowedStatuses.includes(status)) {
+      return res.status(400).json({ error: 'Invalid image candidate status' });
+    }
+
+    if (store.mode !== 'supabase') {
+      return res.json({ success: true, data: { candidates: [], total: 0, page, limit } });
+    }
+
+    const offset = (page - 1) * limit;
+    let query = store.client
+      .from('image_candidates')
+      .select(
+        'id,drug_id,nrn,search_query,image_url,thumbnail_url,source_page_url,source_domain,image_width,image_height,status,created_at,rejection_reason,drug:drugs(product_name)',
+        { count: 'exact' }
+      )
+      .order('created_at', { ascending: false })
+      .range(offset, offset + limit - 1);
+
+    if (status) query = query.eq('status', status);
+    const search = String(req.query.search || '')
+      .trim()
+      .replace(/[,.()%_*\\]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .slice(0, 100);
+    if (search) query = query.or(`nrn.ilike.%${search}%,search_query.ilike.%${search}%`);
+
+    const { data: rows, error, count } = await query;
+    if (error) throw error;
+
+    const candidates = (rows || []).map((row) => ({
+      ...row,
+      drug_name: row.drug?.product_name || null,
+    }));
+    res.json({ success: true, data: { candidates, total: count || 0, page, limit } });
+  } catch (error) {
+    console.error('Admin image candidates error:', error);
+    res.status(500).json({ error: 'Failed to fetch image candidates', details: error.message });
+  }
+});
+
+/**
+ * PATCH /api/admin/images/candidates/:id
+ * Record an admin's approval or rejection of a pending candidate.
+ */
+router.patch('/images/candidates/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) {
+      return res.status(400).json({ error: 'Invalid image candidate ID' });
+    }
+
+    const { status, rejection_reason: rejectionReason } = req.body || {};
+    const reasons = ['wrong_brand', 'wrong_strength', 'wrong_form', 'low_quality', 'copyright_concern', 'other'];
+    if (!['approved', 'rejected'].includes(status)) {
+      return res.status(400).json({ error: 'Status must be approved or rejected' });
+    }
+    if (status === 'rejected' && !reasons.includes(rejectionReason)) {
+      return res.status(400).json({ error: 'A valid rejection reason is required' });
+    }
+    if (store.mode !== 'supabase') {
+      return res.status(503).json({ error: 'Image candidate review requires the Supabase database' });
+    }
+
+    const { data: candidate, error } = await store.client
+      .from('image_candidates')
+      .update({
+        status,
+        rejection_reason: status === 'rejected' ? rejectionReason : null,
+        reviewed_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .eq('status', 'pending')
+      .select('id,status,rejection_reason,reviewed_at')
+      .maybeSingle();
+    if (error) throw error;
+    if (!candidate) return res.status(404).json({ error: 'Pending image candidate not found' });
+
+    res.json({ success: true, data: candidate });
+  } catch (error) {
+    console.error('Admin image candidate review error:', error);
+    res.status(500).json({ error: 'Failed to review image candidate', details: error.message });
+  }
+});
+
+/**
  * GET /api/admin/analytics
  * Analytics summary - visits by day, top pages, top searches
  */
@@ -253,49 +347,55 @@ router.get('/analytics', async (req, res) => {
       return res.json({ success: true, data: { dailyVisits: [], topPages: [], topSearches: [] } });
     }
     
-    const days = Math.min(90, Math.max(1, parseInt(req.query.days) || 30));
-    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-    
-    // Daily page views
-    const { data: dailyViews, error: dvErr } = await store.client
+    const days = Math.min(90, Math.max(1, parseInt(req.query.days, 10) || 30));
+    const today = new Date();
+    const todayStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+    const startDate = new Date(todayStart);
+    startDate.setUTCDate(startDate.getUTCDate() - days + 1);
+    const endDate = new Date(todayStart);
+    endDate.setUTCDate(endDate.getUTCDate() + 1);
+    const since = startDate.toISOString();
+    const until = endDate.toISOString();
+
+    const dailyViewsQuery = store.client
       .from('analytics_events')
       .select('created_at, page')
       .gte('created_at', since)
       .eq('event', 'page_view');
-    
-    // Top pages
-    const { data: topPages, error: tpErr } = await store.client
+
+    const topPagesQuery = store.client
       .from('analytics_events')
       .select('page')
       .gte('created_at', since)
       .eq('event', 'page_view');
-    
-    // Top medicine searches
-    const { data: topSearches, error: tsErr } = await store.client
+
+    const topSearchesQuery = store.client
       .from('analytics_events')
       .select('medicine_name, query')
       .gte('created_at', since)
       .in('event', ['medicine_search', 'nafdac_verify']);
-    
-    // Aggregate daily views
+    const [dailyViews, topPages, topSearches] = await Promise.all([
+      fetchAnalyticsRows(dailyViewsQuery, until),
+      fetchAnalyticsRows(topPagesQuery, until),
+      fetchAnalyticsRows(topSearchesQuery, until),
+    ]);
+
     const dailyMap = {};
-    if (dailyViews) {
-      for (const v of dailyViews) {
-        const day = v.created_at.slice(0, 10);
-        dailyMap[day] = (dailyMap[day] || 0) + 1;
-      }
+    for (const view of dailyViews) {
+      const day = new Date(view.created_at).toISOString().slice(0, 10);
+      dailyMap[day] = (dailyMap[day] || 0) + 1;
     }
-    const dailyVisits = Object.entries(dailyMap)
-      .map(([date, count]) => ({ date, count }))
-      .sort((a, b) => a.date.localeCompare(b.date));
-    
-    // Aggregate top pages
+
+    const dailyVisits = [];
+    for (const day = new Date(startDate); day <= todayStart; day.setUTCDate(day.getUTCDate() + 1)) {
+      const date = day.toISOString().slice(0, 10);
+      dailyVisits.push({ date, count: dailyMap[date] || 0 });
+    }
+
     const pageMap = {};
-    if (topPages) {
-      for (const p of topPages) {
-        const page = p.page || '/';
-        pageMap[page] = (pageMap[page] || 0) + 1;
-      }
+    for (const pageView of topPages) {
+      const page = pageView.page || '/';
+      pageMap[page] = (pageMap[page] || 0) + 1;
     }
     const topPagesList = Object.entries(pageMap)
       .map(([page, count]) => ({ page, count }))
@@ -304,11 +404,9 @@ router.get('/analytics', async (req, res) => {
     
     // Aggregate top searches
     const searchMap = {};
-    if (topSearches) {
-      for (const s of topSearches) {
-        const term = s.medicine_name || s.query || 'unknown';
-        searchMap[term] = (searchMap[term] || 0) + 1;
-      }
+    for (const search of topSearches) {
+      const term = search.medicine_name || search.query || 'unknown';
+      searchMap[term] = (searchMap[term] || 0) + 1;
     }
     const topSearchesList = Object.entries(searchMap)
       .map(([term, count]) => ({ term, count }))
@@ -321,6 +419,19 @@ router.get('/analytics', async (req, res) => {
     res.status(500).json({ error: 'Failed to fetch analytics', details: e.message });
   }
 });
+
+async function fetchAnalyticsRows(query, until) {
+  const rows = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await query
+      .lt('created_at', until)
+      .range(offset, offset + 999);
+    if (error) throw error;
+    const batch = data || [];
+    rows.push(...batch);
+    if (batch.length < 1000) return rows;
+  }
+}
 
 /**
  * GET /api/admin/medicines/stats

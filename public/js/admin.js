@@ -14,6 +14,7 @@ let state = {
   charts: {},
   jobsPage: 1,
   imagesPage: 1,
+  imageCandidates: [],
   jobsFilters: { status: '', type: '', search: '' },
   imagesFilters: { status: '', search: '' },
   analyticsPeriod: 30,
@@ -163,6 +164,13 @@ async function fetchCoverage() {
   return apiRequest('/coverage');
 }
 
+async function fetchImageCandidates(page = 1, filters = {}) {
+  const params = new URLSearchParams({ page: page.toString(), limit: '25' });
+  if (filters.status) params.append('status', filters.status);
+  if (filters.search) params.append('search', filters.search);
+  return apiRequest(`/images/candidates?${params}`);
+}
+
 async function fetchHealth() {
   return apiRequest('/system/health');
 }
@@ -175,11 +183,21 @@ async function triggerJob(jobType, params = {}) {
   return apiRequest(`/trigger/${jobType}`, { method: 'POST', body: JSON.stringify({ params }) });
 }
 
+async function reviewImageCandidate(id, status, rejectionReason) {
+  return apiRequest(`/images/candidates/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status, rejection_reason: rejectionReason }),
+  });
+}
+
 // ============================================
 // Section Rendering
 // ============================================
-function renderOverview(data) {
-  const { stats, jobs, apiUsage } = data;
+function renderOverview(data = {}) {
+  data = data || {};
+  const stats = data.stats || data;
+  const jobs = data.jobs || stats.jobs || {};
+  const apiUsage = data.apiUsage || stats.apiUsage || {};
   
   // Stats cards
   const statCards = [
@@ -335,9 +353,25 @@ async function renderAnalytics() {
           maintainAspectRatio: false,
           plugins: { legend: { display: false } },
           scales: {
-            x: { grid: { display: false } },
-            y: { beginAtZero: true, grid: { color: 'rgba(148,163,184,0.1)' } },
+            x: {
+              grid: { display: false },
+              ticks: {
+                autoSkip: true,
+                maxTicksLimit: 10,
+                maxRotation: 0,
+                callback(value) {
+                  const date = new Date(`${this.getLabelForValue(value)}T00:00:00`);
+                  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+                },
+              },
+            },
+            y: {
+              beginAtZero: true,
+              ticks: { precision: 0 },
+              grid: { color: 'rgba(148,163,184,0.1)' },
+            },
           },
+          layout: { padding: { left: 8, right: 12, top: 8 } },
         },
       });
     }
@@ -558,11 +592,46 @@ async function renderCoverage() {
 async function renderImages(page = 1) {
   state.imagesPage = page;
   try {
-    // For now, we'll use a simple API call - in reality this would need a dedicated endpoint
-    // Using job_runs as a proxy for now
-    showToast('Image candidates endpoint not yet implemented', 'warning');
+    const result = await fetchImageCandidates(page, state.imagesFilters);
+    const { candidates, total, limit } = result.data;
+    state.imageCandidates = candidates;
+
+    $('#imagesTable tbody').innerHTML = candidates.map(candidate => {
+      const imageUrl = safeExternalUrl(candidate.thumbnail_url || candidate.image_url);
+      const sourceUrl = safeExternalUrl(candidate.source_page_url);
+      const drugName = candidate.drug_name || candidate.nrn || 'Unlinked medicine';
+      const dimensions = candidate.image_width && candidate.image_height
+        ? `${candidate.image_width}×${candidate.image_height}`
+        : '—';
+      const reviewAction = candidate.status === 'pending'
+        ? `<button class="btn btn-sm btn-primary" data-review-candidate="${candidate.id}">Review</button>`
+        : '—';
+      return `
+        <tr>
+          <td>${escapeHtml(drugName)}${candidate.nrn ? `<br><small>${escapeHtml(candidate.nrn)}</small>` : ''}</td>
+          <td>${imageUrl ? `<a href="${escapeHtml(imageUrl)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open image</a>` : '—'}</td>
+          <td>${escapeHtml(candidate.search_query || '—')}</td>
+          <td>${sourceUrl ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escapeHtml(candidate.source_domain || 'View source')}</a>` : escapeHtml(candidate.source_domain || '—')}</td>
+          <td><span class="badge ${getStatusBadgeClass(candidate.status)}">${escapeHtml(candidate.status)}</span></td>
+          <td>${escapeHtml(dimensions)}</td>
+          <td>${reviewAction}</td>
+        </tr>
+      `;
+    }).join('') || '<tr><td colspan="7" class="empty-state">No image candidates found</td></tr>';
+
+    renderPagination('imagesPagination', page, Math.ceil(total / limit), renderImages);
   } catch (e) {
     showToast('Failed to load images: ' + e.message, 'error');
+  }
+}
+
+function safeExternalUrl(value) {
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+  } catch {
+    return '';
   }
 }
 
@@ -711,14 +780,14 @@ function openImageModal(candidate) {
   $('#modalDrug').textContent = candidate.drug_name || '—';
   $('#modalNrn').textContent = candidate.nrn || '—';
   $('#modalQuery').textContent = candidate.search_query || '—';
-  $('#modalSourceLink').href = candidate.source_page_url || '#';
+  $('#modalSourceLink').href = safeExternalUrl(candidate.source_page_url) || '#';
   $('#modalSourceLink').textContent = candidate.source_domain || '—';
   $('#modalDims').textContent = candidate.image_width && candidate.image_height ? `${candidate.image_width}×${candidate.image_height}` : '—';
-  $('#modalImage').src = candidate.thumbnail_url || candidate.image_url;
-  $('#modalImage').alt = `Candidate image for ${candidate.drug_name || candidate.nrn}`;
+  const imageUrl = safeExternalUrl(candidate.thumbnail_url || candidate.image_url);
+  $('#modalImageLink').href = imageUrl || '#';
+  $('#modalImageLink').hidden = !imageUrl;
   $('#decisionApproved').checked = true;
   $('#rejectionReasonDiv').hidden = true;
-  $('#rejectionNote').hidden = true;
   $('#imageModal').hidden = false;
   document.body.style.overflow = 'hidden';
 }
@@ -731,12 +800,10 @@ function closeImageModal() {
 
 $('#decisionApproved').addEventListener('change', () => {
   $('#rejectionReasonDiv').hidden = true;
-  $('#rejectionNote').hidden = true;
 });
 
 $('#decisionRejected').addEventListener('change', () => {
   $('#rejectionReasonDiv').hidden = false;
-  $('#rejectionNote').hidden = false;
 });
 
 async function submitImageReview() {
@@ -744,11 +811,14 @@ async function submitImageReview() {
   
   const approved = $('#decisionApproved').checked;
   const reason = $('#rejectionReason').value;
-  const note = $('#rejectionNote').value;
-  
-  // This would call an API endpoint to update the candidate
-  showToast('Image review submission not yet implemented', 'warning');
-  closeImageModal();
+  try {
+    await reviewImageCandidate(state.selectedImageId, approved ? 'approved' : 'rejected', approved ? null : reason);
+    closeImageModal();
+    showToast('Image candidate review saved', 'success');
+    await renderImages(state.imagesPage);
+  } catch (e) {
+    showToast('Failed to save image review: ' + e.message, 'error');
+  }
 }
 
 // ============================================
@@ -833,6 +903,12 @@ function initControls() {
     state.imagesFilters.search = e.target.value;
     renderImages(1);
   }, 300));
+  $('#imagesTable tbody')?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-review-candidate]');
+    if (!button) return;
+    const candidate = state.imageCandidates.find(item => String(item.id) === button.dataset.reviewCandidate);
+    if (candidate) openImageModal(candidate);
+  });
   $('#refreshImages')?.addEventListener('click', () => renderImages(state.imagesPage));
   $('#triggerImageEnrichment')?.addEventListener('click', () => triggerJobHandler('enrich-images'));
   
