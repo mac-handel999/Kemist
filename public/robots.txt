@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api
+
+# Google-Extended controls Gemini and Vertex AI use of crawled content; it is not Google Search.
+User-agent: Google-Extended
+Allow: /
+Disallow: /admin
+Disallow: /api
+
+Sitemap: https://kemist-gilt.vercel.app/sitemap.xml

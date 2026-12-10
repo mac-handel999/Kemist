@@ -1,7 +1,7 @@
 {
-  "name": "Kemist",
+  "name": "Kemist by Fabian Codes HQ",
   "short_name": "Kemist",
-  "description": "Check a medicine's NAFDAC registration and find pharmacies, clinics and hospitals near you.",
+  "description": "Check NAFDAC medicine records and find healthcare facilities across Nigeria. Created by Fabian Codes HQ.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
