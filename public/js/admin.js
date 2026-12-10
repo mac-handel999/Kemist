@@ -21,6 +21,57 @@ let state = {
   selectedImageId: null,
 };
 
+const themeToggle = $('#themeToggle');
+const THEME_STORAGE_KEY = 'kemist-theme';
+
+function updateChartTheme() {
+  if (typeof Chart === 'undefined') return;
+  const styles = getComputedStyle(document.documentElement);
+  const textColor = styles.getPropertyValue('--text-secondary').trim();
+  const borderColor = styles.getPropertyValue('--border-color').trim();
+  const accentColor = styles.getPropertyValue('--accent').trim();
+  const chartFill = styles.getPropertyValue('--chart-fill').trim();
+  const chartGrid = styles.getPropertyValue('--chart-grid').trim();
+  Chart.defaults.color = textColor;
+  Chart.defaults.borderColor = borderColor;
+
+  for (const chart of Object.values(state.charts)) {
+    chart.options.color = textColor;
+    for (const scale of Object.values(chart.options.scales || {})) {
+      scale.ticks = { ...scale.ticks, color: textColor };
+      scale.grid = { ...scale.grid, color: chartGrid };
+    }
+    if (chart.data.datasets[0] && chart.data.datasets[0].label === 'Page Visits') {
+      chart.data.datasets[0].borderColor = accentColor;
+      chart.data.datasets[0].backgroundColor = chartFill;
+    }
+    chart.update('none');
+  }
+}
+
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeToggle?.setAttribute('aria-label', theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+  themeToggle?.setAttribute('aria-pressed', String(theme === 'dark'));
+  updateChartTheme();
+}
+
+function initTheme() {
+  const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  setTheme(savedTheme || systemTheme);
+
+  themeToggle?.addEventListener('click', () => {
+    const nextTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    setTheme(nextTheme);
+  });
+
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (event) => {
+    if (!localStorage.getItem(THEME_STORAGE_KEY)) setTheme(event.matches ? 'dark' : 'light');
+  });
+}
+
 // ============================================
 // Utility Functions
 // ============================================
@@ -276,7 +327,7 @@ function renderApiUsageChart(usage) {
   
   const labels = Object.keys(usage);
   const data = Object.values(usage);
-  const colors = ['#0ea5e9', '#10b981', '#f59e0b', '#a855f7', '#ef4444', '#ec4899'];
+  const colors = ['#00844F', '#2F7D5B', '#7A4E00', '#8b5cf6', '#B3261E', '#ec4899'];
   
   if (state.charts.apiUsage) state.charts.apiUsage.destroy();
   
@@ -303,7 +354,7 @@ function renderJobStatusChart(jobs) {
   
   const labels = ['Success', 'Failed', 'Running', 'Queued'];
   const data = [jobs.successful || 0, jobs.failed || 0, jobs.running || 0, jobs.queued || 0];
-  const colors = ['#10b981', '#ef4444', '#0ea5e9', '#f59e0b'];
+  const colors = ['#00844F', '#B3261E', '#2F7D5B', '#7A4E00'];
   
   if (state.charts.jobStatus) state.charts.jobStatus.destroy();
   
@@ -340,8 +391,8 @@ async function renderAnalytics() {
           datasets: [{
             label: 'Page Visits',
             data: dailyVisits.map(d => d.count),
-            borderColor: '#0ea5e9',
-            backgroundColor: 'rgba(14, 165, 233, 0.1)',
+            borderColor: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
+            backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--chart-fill').trim(),
             fill: true,
             tension: 0.3,
             pointRadius: 3,
@@ -368,7 +419,7 @@ async function renderAnalytics() {
             y: {
               beginAtZero: true,
               ticks: { precision: 0 },
-              grid: { color: 'rgba(148,163,184,0.1)' },
+              grid: { color: getComputedStyle(document.documentElement).getPropertyValue('--chart-grid').trim() },
             },
           },
           layout: { padding: { left: 8, right: 12, top: 8 } },
@@ -972,6 +1023,7 @@ function checkAuth() {
 // Main Entry Point
 // ============================================
 document.addEventListener('DOMContentLoaded', () => {
+  initTheme();
   if (!checkAuth()) return;
   
   initSidebar();
